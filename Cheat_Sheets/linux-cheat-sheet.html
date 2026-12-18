@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux cheat sheet</title>
+<style>
+:root { --bg:#fff; --text:#1b2430; --muted:#566174; --accent:#0b6e75; --line:#dde3ea; --code:#eef3f6; }
+@media (prefers-color-scheme: dark) { :root { --bg:#151b23; --text:#e6ebf2; --muted:#a7b2c2; --accent:#6fd0d6; --line:#2c3643; --code:#202a35; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width:880px; margin:auto; padding:32px 20px 48px; }
+h1 { margin:0; font-size:2rem; }
+header p, dd { color:var(--muted); }
+header p { margin:4px 0 16px; }
+nav { display:flex; flex-wrap:wrap; gap:4px 16px; }
+a { color:var(--accent); }
+h2 { margin:32px 0 4px; font-size:1.15rem; color:var(--accent); border-bottom:2px solid var(--accent); padding-bottom:4px; }
+dl { margin:0; }
+dl div { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:4px 20px; padding:8px 0; border-bottom:1px solid var(--line); break-inside:avoid; }
+dt, dd { margin:0; }
+code { font-family:"Cascadia Mono", Consolas, monospace; font-size:.88em; background:var(--code); border-radius:4px; padding:2px 5px; overflow-wrap:anywhere; }
+dt code { display:block; width:fit-content; max-width:100%; white-space:pre-wrap; }
+dt code + code { margin-top:4px; }
+@media (max-width:620px) { dl div { grid-template-columns:1fr; } }
+@media print {
+  :root { --bg:#fff; --text:#000; --muted:#333; --accent:#075e64; --line:#ccc; --code:#f1f3f5; }
+  body { font-size:11px; }
+  main { padding:0; max-width:none; }
+  nav { display:none; }
+  h2 { margin-top:16px; break-after:avoid; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Linux cheat sheet</h1>
+  <p>Words in &lt;angle brackets&gt; are placeholders. Replace them with your own values.</p>
+  <nav>
+    <a href="#files">Files</a>
+    <a href="#find">find</a>
+    <a href="#text">Text</a>
+    <a href="#users">Users and system</a>
+    <a href="#logs">Logs</a>
+    <a href="#packages">Packages</a>
+    <a href="#network">Network and processes</a>
+    <a href="#decode">Decoding</a>
+    <a href="#remote">SSH and Netcat</a>
+    <a href="#crypto">Decryption</a>
+  </nav>
+</header>
+
+<h2 id="files">Files and searching</h2>
+<dl>
+<div><dt><code>cat &lt;file&gt;</code></dt><dd>Print a file.</dd></div>
+<div><dt><code>less &lt;file&gt;</code></dt><dd>Read a file page by page. <code>/word</code> searches, <code>n</code> goes to the next match, <code>q</code> quits.</dd></div>
+<div><dt><code>ls -ali</code></dt><dd>List all files, hidden ones too, with permissions and inode numbers.</dd></div>
+<div><dt><code>ls -i &lt;file&gt;</code></dt><dd>Show a file's inode (its ID number on disk).</dd></div>
+<div><dt><code>stat &lt;file&gt;</code></dt><dd>Show a file's size, timestamps, inode and other details.</dd></div>
+<div><dt><code>find / -name "flag.txt" 2&gt;/dev/null</code></dt><dd>Search the whole system for a file by name.</dd></div>
+<div><dt><code>find / -type f -name "*.conf" -size +25k -size -28k -newermt 2020-03-03 2&gt;/dev/null</code></dt><dd>Find <code>.conf</code> files over 25 KB and under 28 KB, modified after 3 March 2020.</dd></div>
+<div><dt><code>&lt;command&gt; | &lt;command&gt;</code></dt><dd>Pipe: send one command's output into the next.</dd></div>
+<div><dt><code>&lt;command&gt; &gt; out.txt</code><code>&lt;command&gt; &gt;&gt; out.txt</code></dt><dd>Save output to a file. <code>&gt;</code> overwrites, <code>&gt;&gt;</code> appends.</dd></div>
+<div><dt><code>&lt;command&gt; 2&gt;/dev/null</code></dt><dd>Hide error messages, such as "Permission denied".</dd></div>
+<div><dt><code>cat -- "--my file--"</code><code>cat ./-file01</code></dt><dd>Read files whose names start with a dash. Quote names with spaces.</dd></div>
+<div><dt><code>for f in ./-file{01..10}; do echo "${f#./}: $(cat "$f")"; done</code></dt><dd>Print ten files, each labelled with its name.</dd></div>
+<div><dt><code>file &lt;file&gt;</code><code>file ./*</code></dt><dd>Identify file types from their contents, not their names.</dd></div>
+<div><dt><code>find . -type f -size 1033c ! -executable</code></dt><dd>Find files of exactly 1033 bytes that are not executable. <code>.</code> means the current folder.</dd></div>
+<div><dt><code>find / -type f -user bandit7 -group bandit6 -size 33c 2&gt;/dev/null</code></dt><dd>Find files by owner, group and size.</dd></div>
+<div><dt><code>find . -type f -size 1033c -exec file {} \;</code></dt><dd>Run a command (<code>file</code>) on every match.</dd></div>
+<div><dt><code>cp ~/data.txt .</code><code>mv data data.gz</code></dt><dd>Copy a file here. Move or rename a file.</dd></div>
+<div><dt><code>mkdir my-work</code><code>mktemp -d</code></dt><dd>Make a folder, or a temporary one with a unique name.</dd></div>
+<div><dt><code>&lt;command&gt; &gt; /dev/null 2&gt;&amp;1</code></dt><dd>Hide both output and errors. Streams are numbered: 0 input, 1 output, 2 errors.</dd></div>
+<div><dt><code>echo "hello" \
+world</code></dt><dd>A <code>\</code> at the end of a line continues the command on the next.</dd></div>
+</dl>
+
+<h2 id="find">find: filters and actions</h2>
+<dl>
+<div><dt><code>find /var/log -name "syslog"</code></dt><dd><code>-name</code>: exact file name, case-sensitive.</dd></div>
+<div><dt><code>find . -iname "*.jpg"</code></dt><dd><code>-iname</code>: file name, ignoring case.</dd></div>
+<div><dt><code>find /etc -type d</code></dt><dd><code>-type</code>: <code>f</code> file, <code>d</code> folder, <code>l</code> symlink.</dd></div>
+<div><dt><code>find / -size +100M</code></dt><dd><code>-size</code>: <code>+</code> larger, <code>-</code> smaller. Units: <code>c</code> (bytes), <code>k</code>, <code>M</code>, <code>G</code>.</dd></div>
+<div><dt><code>find ~/Downloads -mtime -7</code></dt><dd><code>-mtime</code>: changed in the last 7 days (<code>+30</code>: over 30 days ago).</dd></div>
+<div><dt><code>find / -perm -4000 2&gt;/dev/null</code></dt><dd><code>-perm</code>: match permissions. This finds SUID files.</dd></div>
+<div><dt><code>find /home -user root</code></dt><dd><code>-user</code>: files owned by a user.</dd></div>
+<div><dt><code>find . -type f -empty</code></dt><dd><code>-empty</code>: empty files or folders.</dd></div>
+<div><dt><code>find . -maxdepth 2 -name "*.conf"</code></dt><dd><code>-maxdepth</code>: limit how many folder levels to search.</dd></div>
+<div><dt><code>find . -type f -name "*.sh" -exec chmod +x {} \;</code></dt><dd>Run a command once per match. <code>{}</code> is replaced by the file path.</dd></div>
+<div><dt><code>find /var/www -type f -exec chmod 644 {} +</code></dt><dd><code>+</code> passes many files to one command, which is faster.</dd></div>
+<div><dt><code>find /etc -type f -exec grep -l "PermitRootLogin" {} +</code></dt><dd>List files that contain some text.</dd></div>
+<div><dt><code>find /tmp -type f -name "*.tmp" -delete</code></dt><dd>Delete matches. <strong>Run it without <code>-delete</code> first</strong> to check the list.</dd></div>
+</dl>
+
+<h2 id="text">Filtering and editing text</h2>
+<dl>
+<div><dt><code>grep "text" &lt;file&gt;</code></dt><dd>Show lines containing the text. Add <code>-i</code> to ignore case.</dd></div>
+<div><dt><code>grep -B 5 -A 5 "text" &lt;file&gt;</code></dt><dd>Also show 5 lines before and after each match.</dd></div>
+<div><dt><code>grep -v "text" &lt;file&gt;</code></dt><dd>Show lines that do <em>not</em> contain the text.</dd></div>
+<div><dt><code>grep -Ev "word1|word2" &lt;file&gt;</code></dt><dd>Exclude lines containing either word.</dd></div>
+<div><dt><code>cut -d":" -f1 &lt;file&gt;</code></dt><dd>Split each line on <code>:</code> and keep column 1.</dd></div>
+<div><dt><code>cut -d":" -f1,3,7 --output-delimiter="," &lt;file&gt;</code></dt><dd>Keep columns 1, 3 and 7, separated by commas.</dd></div>
+<div><dt><code>awk -F: '/name/ {print $1","$3}' &lt;file&gt;</code></dt><dd>For lines containing "name", print columns 1 and 3.</dd></div>
+<div><dt><code>awk -F: '$1 == "name" {print $3}' &lt;file&gt;</code></dt><dd>Print column 3 only where column 1 is exactly "name".</dd></div>
+<div><dt><code>sed 's/old/new/g' &lt;file&gt;</code></dt><dd>Replace every "old" with "new" in the output. The file is unchanged.</dd></div>
+<div><dt><code>sed -i 's/old/new/g' &lt;file&gt;</code></dt><dd>Same, but saves the changes into the file.</dd></div>
+<div><dt><code>python3 check.py | sed -n 's/^\[VALID\] //p'</code></dt><dd>Keep only lines starting with <code>[VALID]</code> and remove that label.</dd></div>
+<div><dt><code>sort &lt;file&gt;</code></dt><dd>Sort lines. <code>-n</code> sorts by number, <code>-r</code> reverses.</dd></div>
+<div><dt><code>sort &lt;file&gt; | uniq -c</code></dt><dd>Count how often each line appears.</dd></div>
+<div><dt><code>&lt;command&gt; | wc -l</code></dt><dd>Count lines of output.</dd></div>
+<div><dt><code>column -t -s : &lt;file&gt;</code></dt><dd>Display <code>:</code>-separated data as an aligned table.</dd></div>
+<div><dt><code>grep "millionth" data.txt | awk '{print $2}'</code></dt><dd>Find a line and print its second word.</dd></div>
+<div><dt><code>sort &lt;file&gt; | uniq -u</code></dt><dd>Show only lines that appear once.</dd></div>
+<div><dt><code>strings &lt;file&gt; | grep "==="</code></dt><dd>Pull readable text out of a binary file, then search it.</dd></div>
+</dl>
+
+<h2 id="users">Users and system</h2>
+<dl>
+<div><dt><code>cat /etc/passwd</code></dt><dd>List accounts with user ID, group ID, home folder and shell.</dd></div>
+<div><dt><code>grep '^audio:' /etc/group</code><code>getent group audio</code></dt><dd>Show a group and its listed members.</dd></div>
+<div><dt><code>sudo cat /home/&lt;user&gt;/.bash_history</code><code>sudo cat /root/.bash_history</code></dt><dd>See commands a user or root typed earlier. Use <code>grep</code> to search them.</dd></div>
+<div><dt><code>echo $MAIL</code><code>env | grep MAIL</code></dt><dd>Show your mailbox path, from the <code>MAIL</code> environment variable.</dd></div>
+<div><dt><code>last</code><code>last &lt;user&gt;</code></dt><dd>Show login history: who, when and for how long.</dd></div>
+<div><dt><code>last -f /var/log/wtmp</code></dt><dd>Read login records from a specific file.</dd></div>
+<div><dt><code>hostname</code><code>cat /etc/hostname</code></dt><dd>Show the machine's name (current, not past ones).</dd></div>
+</dl>
+
+<h2 id="logs">Logs</h2>
+<dl>
+<div><dt><code>ls -lah /var/log/</code></dt><dd>List the log files with readable sizes.</dd></div>
+<div><dt><code>sudo journalctl</code></dt><dd>Read the systemd journal. Pipe into <code>grep</code> to search it.</dd></div>
+<div><dt><code>sudo grep -i "text" /var/log/syslog</code></dt><dd>Search the current system log.</dd></div>
+<div><dt><code>sudo zgrep -i "text" /var/log/syslog*</code></dt><dd>Search current and old logs, including compressed <code>.gz</code> ones. Add <code>-h</code> to hide file names.</dd></div>
+<div><dt><code>zcat /var/log/syslog.2.gz</code></dt><dd>Print a compressed log.</dd></div>
+<div><dt><code>cat /etc/logrotate.conf</code><code>ls /etc/logrotate.d/</code></dt><dd>See how old logs are rotated and kept.</dd></div>
+</dl>
+
+<h2 id="packages">Packages</h2>
+<dl>
+<div><dt><code>apt list --installed</code><code>dpkg -l</code></dt><dd>List installed packages (Debian, Ubuntu).</dd></div>
+<div><dt><code>dpkg -l | grep &lt;name&gt;</code></dt><dd>Check whether a package is installed.</dd></div>
+<div><dt><code>dpkg -l | grep '^ii' | wc -l</code></dt><dd>Count installed packages.</dd></div>
+<div><dt><code>rpm -qa</code><code>dnf list installed</code></dt><dd>List installed packages (Red Hat, CentOS, Fedora).</dd></div>
+<div><dt><code>pacman -Q</code></dt><dd>List installed packages (Arch).</dd></div>
+<div><dt><code>cat /var/log/apt/history.log</code></dt><dd>APT history: what was installed, often with the command and user.</dd></div>
+<div><dt><code>sudo zgrep -h -i -B 5 -A 5 "name" /var/log/apt/history.log*</code></dt><dd>Find a package in all APT history, with context.</dd></div>
+<div><dt><code>sudo grep " install " /var/log/dpkg.log</code></dt><dd>Show when packages were installed.</dd></div>
+</dl>
+
+<h2 id="network">Network and processes</h2>
+<dl>
+<div><dt><code>sudo ss -lntp</code></dt><dd>Show listening TCP ports and the programs using them.</dd></div>
+<div><dt><code>sudo ss -lntp | grep '127.0.0.1:5901'</code></dt><dd>Check one address and port.</dd></div>
+<div><dt><code>sudo lsof -i :5901</code></dt><dd>Show which process is using a port.</dd></div>
+<div><dt><code>ps -p &lt;PID&gt; -o pid,comm,args</code></dt><dd>Show a process's name and full command line.</dd></div>
+<div><dt><code>sudo readlink -f /proc/&lt;PID&gt;/exe</code></dt><dd>Show the program file a process is running.</dd></div>
+<div><dt><code>ss -l -4 | grep "LISTEN" | grep -v "127\.0\.0" | wc -l</code></dt><dd>Count IPv4 services listening beyond localhost. <code>-l</code> listening only, <code>-4</code> IPv4, <code>grep -v</code> drops local ones, <code>wc -l</code> counts.</dd></div>
+<div><dt><code>netstat -ln4 | grep LISTEN | grep -v "127\." | wc -l</code></dt><dd>The same count with the older <code>netstat</code>. <code>-n</code> shows numbers instead of names.</dd></div>
+</dl>
+
+<h2 id="decode">Decoding and decompressing</h2>
+<dl>
+<div><dt><code>base64 -d data.txt</code></dt><dd>Decode Base64 (an encoding, not encryption).</dd></div>
+<div><dt><code>tr 'A-Za-z' 'N-ZA-Mn-za-m' &lt; data.txt</code></dt><dd>Decode ROT13 (shift each letter 13 places).</dd></div>
+<div><dt><code>xxd -r data.txt &gt; data</code></dt><dd>Turn a hex dump back into the original file.</dd></div>
+<div><dt><code>gzip -d file.gz</code><code>bzip2 -d file.bz2</code><code>xz -d file.xz</code></dt><dd>Decompress by format. <code>gzip</code> needs the <code>.gz</code> ending, so rename first if needed.</dd></div>
+<div><dt><code>tar -xf file.tar</code></dt><dd>Extract a tar archive. If data is compressed several times, run <code>file</code> after each step.</dd></div>
+</dl>
+
+<h2 id="remote">SSH and Netcat</h2>
+<dl>
+<div><dt><code>chmod 600 sshkey.private</code></dt><dd>Make a private key readable only by you (SSH requires this).</dd></div>
+<div><dt><code>ssh -i sshkey.private bandit14@bandit.labs.overthewire.org -p 2220</code></dt><dd>Log in with a key (<code>-i</code>) on port 2220 (<code>-p</code>). Run it from your own computer.</dd></div>
+<div><dt><code>nc localhost 30000</code></dt><dd>Open a raw connection to a port on this machine.</dd></div>
+<div><dt><code>echo "&lt;password&gt;" | nc localhost 30000</code></dt><dd>Send text straight to that service.</dd></div>
+</dl>
+
+<h2 id="crypto">Decryption (OpenSSL, AES-256-CBC)</h2>
+<dl>
+<div><dt><code>openssl enc -d -aes-256-cbc -in encrypted.txt -out decrypted.txt</code></dt><dd>Decrypt a file; it asks for the password. Settings must match those used to encrypt.</dd></div>
+<div><dt><code>openssl enc -d -aes-256-cbc -a -in encrypted.txt -out decrypted.txt</code></dt><dd>Use <code>-a</code> if the input is Base64 text.</dd></div>
+<div><dt><code>openssl enc -d -aes-256-cbc -in encrypted.txt -out decrypted.txt -pass pass:&lt;password&gt;</code></dt><dd>Give the password in the command. It may be saved in your shell history.</dd></div>
+</dl>
+
+<p>Need more detail on a command? Run <code>man &lt;command&gt;</code>.</p>
+</main>
+</body>
+</html>
