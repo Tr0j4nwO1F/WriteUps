@@ -41,9 +41,12 @@ dt code + code { margin-top:4px; }
     <a href="#files">Files</a>
     <a href="#find">find</a>
     <a href="#text">Text</a>
+    <a href="#regex">Regex and scraping</a>
     <a href="#users">Users and system</a>
     <a href="#logs">Logs</a>
+    <a href="#bruteforce">SSH brute force</a>
     <a href="#packages">Packages</a>
+    <a href="#services">Services and cron</a>
     <a href="#network">Network and processes</a>
     <a href="#decode">Decoding</a>
     <a href="#remote">SSH and Netcat</a>
@@ -107,12 +110,25 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>sed -i 's/old/new/g' &lt;file&gt;</code></dt><dd>Same, but saves the changes into the file.</dd></div>
 <div><dt><code>python3 check.py | sed -n 's/^\[VALID\] //p'</code></dt><dd>Keep only lines starting with <code>[VALID]</code> and remove that label.</dd></div>
 <div><dt><code>sort &lt;file&gt;</code></dt><dd>Sort lines. <code>-n</code> sorts by number, <code>-r</code> reverses.</dd></div>
-<div><dt><code>sort &lt;file&gt; | uniq -c</code></dt><dd>Count how often each line appears.</dd></div>
+<div><dt><code>sort &lt;file&gt; | uniq -c</code></dt><dd>Count how often each line appears. <code>uniq</code> only merges <em>neighbouring</em> duplicates, so always <code>sort</code> first.</dd></div>
+<div><dt><code>sort -u &lt;file&gt;</code></dt><dd>Sort and remove duplicates in one step.</dd></div>
+<div><dt><code>sort &lt;file&gt; | uniq -c | sort -nr</code></dt><dd>Count each line, then rank them from most to least frequent.</dd></div>
 <div><dt><code>&lt;command&gt; | wc -l</code></dt><dd>Count lines of output.</dd></div>
 <div><dt><code>column -t -s : &lt;file&gt;</code></dt><dd>Display <code>:</code>-separated data as an aligned table.</dd></div>
 <div><dt><code>grep "millionth" data.txt | awk '{print $2}'</code></dt><dd>Find a line and print its second word.</dd></div>
 <div><dt><code>sort &lt;file&gt; | uniq -u</code></dt><dd>Show only lines that appear once.</dd></div>
 <div><dt><code>strings &lt;file&gt; | grep "==="</code></dt><dd>Pull readable text out of a binary file, then search it.</dd></div>
+</dl>
+
+<h2 id="regex">Regex and web scraping</h2>
+<dl>
+<div><dt><code>curl -s &lt;url&gt; | grep -Po '(href|src)=["\x27]\K[^"\x27]*' | sort -u</code></dt><dd>List the unique links and files in a page. <code>curl -s</code> is silent, <code>grep -P</code> uses Perl regex, <code>-o</code> prints only the match, <code>\K</code> drops everything matched before it.</dd></div>
+<div><dt><code>curl -s &lt;url&gt; | tr " " "\n" | grep -E 'href=|src=' | cut -d'"' -f2 | sort -u</code></dt><dd>The same without Perl regex: split into one word per line, keep the link attributes, cut out what is between the quotes.</dd></div>
+<div><dt><code>[abc]</code> <code>[^"\x27]</code></dt><dd>A set matches one of the listed characters. <code>^</code> inside <code>[ ]</code> negates it: any character that is <em>not</em> a double or single quote. <code>\x27</code> is the single quote.</dd></div>
+<div><dt><code>a*</code> <code>.*</code> <code>[^"]*</code></dt><dd><code>*</code> repeats the token just before it, zero or more times. <code>/*</code> only matches slashes, while <code>.*</code> or <code>[^"]*</code> matches text.</dd></div>
+<div><dt><code>grep '^Port' /etc/ssh/sshd_config</code></dt><dd><code>^</code> anchors to the start of a line, so commented lines (<code>#Port</code>) are skipped.</dd></div>
+<div><dt><code>grep 'no$' /etc/ssh/sshd_config</code></dt><dd><code>$</code> anchors to the end of a line.</dd></div>
+<div><dt><code>grep -P '\bno\b' /etc/ssh/sshd_config</code></dt><dd><code>\b</code> marks a word boundary, so <code>no</code> matches but <code>none</code> or <code>know</code> do not.</dd></div>
 </dl>
 
 <h2 id="users">Users and system</h2>
@@ -124,6 +140,9 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>last</code><code>last &lt;user&gt;</code></dt><dd>Show login history: who, when and for how long.</dd></div>
 <div><dt><code>last -f /var/log/wtmp</code></dt><dd>Read login records from a specific file.</dd></div>
 <div><dt><code>hostname</code><code>cat /etc/hostname</code></dt><dd>Show the machine's name (current, not past ones).</dd></div>
+<div><dt><code>sudo useradd -m &lt;user&gt;</code></dt><dd>Create an account. <code>-m</code> also creates its home folder, <code>/home/&lt;user&gt;</code>.</dd></div>
+<div><dt><code>sudo usermod --lock &lt;user&gt;</code><code>sudo usermod --unlock &lt;user&gt;</code></dt><dd>Lock or unlock an account. Locking puts a <code>!</code> in front of the password hash in <code>/etc/shadow</code>, so the password stops working.</dd></div>
+<div><dt><code>su --command 'whoami' &lt;user&gt;</code></dt><dd>Run one command as another user without opening a shell.</dd></div>
 </dl>
 
 <h2 id="logs">Logs</h2>
@@ -136,6 +155,17 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>cat /etc/logrotate.conf</code><code>ls /etc/logrotate.d/</code></dt><dd>See how old logs are rotated and kept.</dd></div>
 </dl>
 
+<h2 id="bruteforce">Investigating SSH brute force</h2>
+<p>Three questions: <strong>who was targeted</strong> (usernames), <strong>where did it come from</strong> (source IPs), and <strong>how many attempts</strong> (counts). The log is <code>/var/log/auth.log</code> on Debian and Ubuntu; on systems without it, use <code>journalctl -u ssh</code>.</p>
+<dl>
+<div><dt><code>sudo grep "Failed password" /var/log/auth.log</code></dt><dd>Show every failed SSH login.</dd></div>
+<div><dt><code>sudo grep "Failed password" /var/log/auth.log | awk '{print $9}'</code></dt><dd>Print the username column. It breaks on <code>invalid user</code> lines, where column 9 is the word "invalid".</dd></div>
+<div><dt><code>sudo grep "Failed password" /var/log/auth.log | awk '{for(i=1;i&lt;=NF;i++) if($i=="for") print ($(i+1)=="invalid" ? $(i+3) : $(i+1))}' | sort -u</code></dt><dd>List every targeted username, valid or not. <code>NF</code> is the number of fields in the line, <code>$i</code> is field <code>i</code>, <code>$(i+1)</code> is the next one. For <code>for invalid user admin</code>, the name is three fields after <code>for</code>.</dd></div>
+<div><dt><code>... | sort | uniq -c | sort -nr</code></dt><dd>Add this to the command above to count attempts per username, highest first, like <code>25 root</code>.</dd></div>
+<div><dt><code>sudo grep "Failed password" /var/log/auth.log | awk '{for(i=1;i&lt;=NF;i++) if($i=="from") print $(i+1)}' | sort | uniq -c | sort -nr</code></dt><dd>Count failed attempts per source IP address.</dd></div>
+<div><dt><code>sudo grep "Accepted" /var/log/auth.log</code></dt><dd>Check whether any attempt succeeded. A success from an IP that also failed many times is the worrying one.</dd></div>
+</dl>
+
 <h2 id="packages">Packages</h2>
 <dl>
 <div><dt><code>apt list --installed</code><code>dpkg -l</code></dt><dd>List installed packages (Debian, Ubuntu).</dd></div>
@@ -146,6 +176,21 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>cat /var/log/apt/history.log</code></dt><dd>APT history: what was installed, often with the command and user.</dd></div>
 <div><dt><code>sudo zgrep -h -i -B 5 -A 5 "name" /var/log/apt/history.log*</code></dt><dd>Find a package in all APT history, with context.</dd></div>
 <div><dt><code>sudo grep " install " /var/log/dpkg.log</code></dt><dd>Show when packages were installed.</dd></div>
+<div><dt><code>apt-cache search &lt;word&gt;</code><code>apt-cache show &lt;package&gt;</code></dt><dd>Search and read package details from the local cache. Works offline and needs no <code>sudo</code>.</dd></div>
+<div><dt><code>sudo apt remove &lt;package&gt;</code><code>sudo apt purge &lt;package&gt;</code></dt><dd><code>apt</code> is the high-level tool and resolves dependencies. <code>remove</code> keeps the config files, <code>purge</code> deletes them too.</dd></div>
+<div><dt><code>sudo dpkg -i &lt;file&gt;.deb</code><code>sudo dpkg -r &lt;package&gt;</code></dt><dd><code>dpkg</code> is the low-level tool for local <code>.deb</code> files: <code>-i</code> installs, <code>-r</code> removes, <code>-l</code> lists. It does not fetch dependencies.</dd></div>
+</dl>
+
+<h2 id="services">Services and scheduling (systemd and cron)</h2>
+<dl>
+<div><dt><code>systemctl list-units --type=service --all</code></dt><dd>List every service, running or not.</dd></div>
+<div><dt><code>systemctl status &lt;service&gt;</code><code>systemctl cat &lt;service&gt;</code></dt><dd>Show a service's state, or print its unit file.</dd></div>
+<div><dt><code>systemctl show -p Type &lt;service&gt;</code></dt><dd>Read one setting, such as <code>Type=dbus</code>.</dd></div>
+<div><dt><code>/etc/systemd/system/&lt;name&gt;.service</code></dt><dd>Where your own unit files live. Three parts: <code>[Unit]</code> (description, order), <code>[Service]</code> (what to run), <code>[Install]</code> (when to start).</dd></div>
+<div><dt><code>sudo systemctl daemon-reload</code><code>sudo systemctl enable --now &lt;service&gt;</code></dt><dd>Reload after editing a unit file. <code>enable --now</code> starts it at boot and starts it right away.</dd></div>
+<div><dt><code>30 2 * * 1 /path/script.sh</code></dt><dd>Cron schedule: minute, hour, day of month, month, day of week. This runs Mondays at 02:30. <code>*</code> means "every".</dd></div>
+<div><dt><code>crontab -e</code><code>crontab -l</code></dt><dd>Edit or list your own scheduled jobs.</dd></div>
+<div><dt><code>cat /etc/crontab</code><code>ls /etc/cron.daily/</code></dt><dd>System-wide jobs. In <code>/etc/crontab</code> each line has an extra column for the user to run as. The <code>cron.hourly</code>, <code>.daily</code>, <code>.weekly</code> and <code>.monthly</code> folders hold scripts with no schedule syntax.</dd></div>
 </dl>
 
 <h2 id="network">Network and processes</h2>
@@ -154,6 +199,9 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>sudo ss -lntp | grep '127.0.0.1:5901'</code></dt><dd>Check one address and port.</dd></div>
 <div><dt><code>sudo lsof -i :5901</code></dt><dd>Show which process is using a port.</dd></div>
 <div><dt><code>ps -p &lt;PID&gt; -o pid,comm,args</code></dt><dd>Show a process's name and full command line.</dd></div>
+<div><dt><code>ps aux | grep -i &lt;name&gt;</code></dt><dd>Find a process and see who runs it. <code>a</code> all users' processes, <code>u</code> user-oriented columns (owner, CPU, memory), <code>x</code> also background daemons with no terminal. The <code>grep</code> line itself shows up in the results too.</dd></div>
+<div><dt><code>strace &lt;command&gt;</code><code>sudo strace -p &lt;PID&gt;</code></dt><dd>Watch the system calls a program makes (<code>openat</code>, <code>read</code>, <code>connect</code>). Handy to see which files it opens or why it fails: <code>ENOENT</code> means the file is missing, <code>EACCES</code> means permission denied.</dd></div>
+<div><dt><code>strace -f -e trace=openat,connect &lt;command&gt; 2&gt;&amp;1 | less</code></dt><dd>Show only file opens and network connections, and follow child processes (<code>-f</code>). <code>strace</code> prints to stderr, hence <code>2&gt;&amp;1</code>.</dd></div>
 <div><dt><code>sudo readlink -f /proc/&lt;PID&gt;/exe</code></dt><dd>Show the program file a process is running.</dd></div>
 <div><dt><code>ss -l -4 | grep "LISTEN" | grep -v "127\.0\.0" | wc -l</code></dt><dd>Count IPv4 services listening beyond localhost. <code>-l</code> listening only, <code>-4</code> IPv4, <code>grep -v</code> drops local ones, <code>wc -l</code> counts.</dd></div>
 <div><dt><code>netstat -ln4 | grep LISTEN | grep -v "127\." | wc -l</code></dt><dd>The same count with the older <code>netstat</code>. <code>-n</code> shows numbers instead of names.</dd></div>
