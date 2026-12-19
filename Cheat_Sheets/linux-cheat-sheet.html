@@ -48,6 +48,8 @@ dt code + code { margin-top:4px; }
     <a href="#packages">Packages</a>
     <a href="#services">Services and cron</a>
     <a href="#network">Network and processes</a>
+    <a href="#netservices">SSH, NFS and VPN</a>
+    <a href="#webservers">Web servers and transfers</a>
     <a href="#decode">Decoding</a>
     <a href="#remote">SSH and Netcat</a>
     <a href="#crypto">Decryption</a>
@@ -62,6 +64,10 @@ dt code + code { margin-top:4px; }
 <div><dt><code>ls -i &lt;file&gt;</code></dt><dd>Show a file's inode (its ID number on disk).</dd></div>
 <div><dt><code>stat &lt;file&gt;</code></dt><dd>Show a file's size, timestamps, inode and other details.</dd></div>
 <div><dt><code>find / -name "flag.txt" 2&gt;/dev/null</code></dt><dd>Search the whole system for a file by name.</dd></div>
+<div><dt><code>locate &lt;name&gt;</code><code>locate -i &lt;name&gt;</code></dt><dd>Instantly list every path containing the name, using a prebuilt index. <code>-i</code> ignores upper and lower case. Much faster than <code>find</code>, but it only knows files that existed at the last index update.</dd></div>
+<div><dt><code>locate -c &lt;name&gt;</code><code>locate -n 10 &lt;name&gt;</code></dt><dd><code>-c</code> prints only the number of matches. <code>-n 10</code> stops after the first 10.</dd></div>
+<div><dt><code>locate -e &lt;name&gt;</code></dt><dd>List only matches that still exist on disk, hiding deleted files the index remembers.</dd></div>
+<div><dt><code>sudo updatedb</code></dt><dd>Rebuild the <code>locate</code> index so new or downloaded files show up.</dd></div>
 <div><dt><code>find / -type f -name "*.conf" -size +25k -size -28k -newermt 2020-03-03 2&gt;/dev/null</code></dt><dd>Find <code>.conf</code> files over 25 KB and under 28 KB, modified after 3 March 2020.</dd></div>
 <div><dt><code>&lt;command&gt; | &lt;command&gt;</code></dt><dd>Pipe: send one command's output into the next.</dd></div>
 <div><dt><code>&lt;command&gt; &gt; out.txt</code><code>&lt;command&gt; &gt;&gt; out.txt</code></dt><dd>Save output to a file. <code>&gt;</code> overwrites, <code>&gt;&gt;</code> appends.</dd></div>
@@ -186,10 +192,14 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>systemctl list-units --type=service --all</code></dt><dd>List every service, running or not.</dd></div>
 <div><dt><code>systemctl status &lt;service&gt;</code><code>systemctl cat &lt;service&gt;</code></dt><dd>Show a service's state, or print its unit file.</dd></div>
 <div><dt><code>systemctl show -p Type &lt;service&gt;</code></dt><dd>Read one setting, such as <code>Type=dbus</code>.</dd></div>
+<div><dt><code>cat /usr/lib/systemd/system/&lt;name&gt;.service</code><code>cat /usr/lib/systemd/user/&lt;name&gt;.service</code></dt><dd>Read a packaged unit file: <code>system</code> for system services, <code>user</code> for per-user ones. Look at <code>[Service]</code> and its <code>Type=</code>. Find the path with <code>locate &lt;name&gt;.service</code>.</dd></div>
 <div><dt><code>/etc/systemd/system/&lt;name&gt;.service</code></dt><dd>Where your own unit files live. Three parts: <code>[Unit]</code> (description, order), <code>[Service]</code> (what to run), <code>[Install]</code> (when to start).</dd></div>
 <div><dt><code>sudo systemctl daemon-reload</code><code>sudo systemctl enable --now &lt;service&gt;</code></dt><dd>Reload after editing a unit file. <code>enable --now</code> starts it at boot and starts it right away.</dd></div>
+<div><dt><code>sudo systemctl start &lt;name&gt;.timer</code><code>sudo systemctl enable &lt;name&gt;.timer</code></dt><dd>Timers are systemd's alternative to cron. <code>start</code> activates one now, <code>enable</code> makes it start at every boot. Run <code>daemon-reload</code> first after creating or editing its <code>.timer</code> or <code>.service</code> file.</dd></div>
+<div><dt><code>systemctl list-timers --all</code></dt><dd>List every timer, when it last ran and when it runs next.</dd></div>
 <div><dt><code>30 2 * * 1 /path/script.sh</code></dt><dd>Cron schedule: minute, hour, day of month, month, day of week. This runs Mondays at 02:30. <code>*</code> means "every".</dd></div>
 <div><dt><code>crontab -e</code><code>crontab -l</code></dt><dd>Edit or list your own scheduled jobs.</dd></div>
+<div><dt><code>ls -la /etc/cron*</code></dt><dd>List all the system cron folders and files at once.</dd></div>
 <div><dt><code>cat /etc/crontab</code><code>ls /etc/cron.daily/</code></dt><dd>System-wide jobs. In <code>/etc/crontab</code> each line has an extra column for the user to run as. The <code>cron.hourly</code>, <code>.daily</code>, <code>.weekly</code> and <code>.monthly</code> folders hold scripts with no schedule syntax.</dd></div>
 </dl>
 
@@ -205,6 +215,38 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>sudo readlink -f /proc/&lt;PID&gt;/exe</code></dt><dd>Show the program file a process is running.</dd></div>
 <div><dt><code>ss -l -4 | grep "LISTEN" | grep -v "127\.0\.0" | wc -l</code></dt><dd>Count IPv4 services listening beyond localhost. <code>-l</code> listening only, <code>-4</code> IPv4, <code>grep -v</code> drops local ones, <code>wc -l</code> counts.</dd></div>
 <div><dt><code>netstat -ln4 | grep LISTEN | grep -v "127\." | wc -l</code></dt><dd>The same count with the older <code>netstat</code>. <code>-n</code> shows numbers instead of names.</dd></div>
+</dl>
+
+<h2 id="netservices">Network services: SSH, NFS and VPN</h2>
+<dl>
+<div><dt><code>sudo apt install openssh-server -y</code></dt><dd>Install the SSH server. <code>-y</code> answers "yes" to the prompt.</dd></div>
+<div><dt><code>systemctl status ssh</code></dt><dd>Check that the SSH service is installed and running.</dd></div>
+<div><dt><code>ssh &lt;user&gt;@&lt;ip&gt;</code></dt><dd>Open an encrypted remote terminal on another machine. To log in with a key, see "SSH and Netcat" below.</dd></div>
+<div><dt><code>sudo apt install nfs-kernel-server -y</code></dt><dd>Install the NFS server (share folders over the network).</dd></div>
+<div><dt><code>systemctl status nfs-kernel-server</code></dt><dd>Check that the NFS service is running.</dd></div>
+<div><dt><code>mkdir ~/nfs_sharing</code></dt><dd>Make the folder you want to share.</dd></div>
+<div><dt><code>echo '/home/&lt;user&gt;/nfs_sharing &lt;client&gt;(rw,sync,no_root_squash)' | sudo tee -a /etc/exports</code></dt><dd>Add a share rule: <code>rw</code> read and write, <code>sync</code> write to disk before replying. <code>sudo echo ... &gt;&gt;</code> fails because the redirect runs as you, so use <code>tee -a</code>. <code>no_root_squash</code> lets a remote root act as root on the share, which is risky.</dd></div>
+<div><dt><code>sudo exportfs -ra</code></dt><dd>Apply changes made to <code>/etc/exports</code>.</dd></div>
+<div><dt><code>grep -v "#" /etc/exports</code></dt><dd>Show only the active share rules, hiding comment lines.</dd></div>
+<div><dt><code>mkdir ~/target_nfs</code><code>sudo mount &lt;ip&gt;:/home/&lt;user&gt;/dev_scripts ~/target_nfs</code></dt><dd>On the client, make a mount point and attach the remote folder to it. This needs <code>nfs-common</code> installed.</dd></div>
+<div><dt><code>tree ~/target_nfs</code></dt><dd>Show the mounted folder as a tree.</dd></div>
+<div><dt><code>sudo apt install openvpn -y</code></dt><dd>Install OpenVPN.</dd></div>
+<div><dt><code>sudo openvpn --config internal.ovpn</code></dt><dd>Join a private network using the settings in a <code>.ovpn</code> file. Leave it running and open a second terminal.</dd></div>
+</dl>
+
+<h2 id="webservers">Web servers and file transfers</h2>
+<p>Quick ways to serve the files in a folder, for example to move a tool onto another machine. They have no password, so stop them when you are done.</p>
+<dl>
+<div><dt><code>sudo apt install apache2 -y</code></dt><dd>Install the Apache web server.</dd></div>
+<div><dt><code>python3 -m http.server</code></dt><dd>Serve the current folder on port 8000. Python is usually already installed (<code>sudo apt install python3 -y</code> if not).</dd></div>
+<div><dt><code>python3 -m http.server --directory &lt;folder&gt;</code></dt><dd>Serve a specific folder instead of the current one.</dd></div>
+<div><dt><code>sudo python3 -m http.server 443</code></dt><dd>Use a different port. Ports below 1024 need <code>sudo</code>.</dd></div>
+<div><dt><code>sudo npm install -g http-server</code></dt><dd>Install the Node.js <code>http-server</code> tool for all users (<code>-g</code> is global).</dd></div>
+<div><dt><code>http-server -p 8080</code><code>npx http-server -p 8080</code></dt><dd>Serve on port 8080 (<code>-p</code> sets the port). <code>npx</code> downloads and runs it once without installing.</dd></div>
+<div><dt><code>php -S 127.0.0.1:8080</code></dt><dd>PHP's built-in server, reachable only from this machine.</dd></div>
+<div><dt><code>php -S 0.0.0.0:8080</code></dt><dd>Listen on all network interfaces so other machines can download from you. Anyone who can reach the port can read the folder.</dd></div>
+<div><dt><code>php -S 127.0.0.1:8080 -t &lt;folder&gt;</code></dt><dd><code>-t</code> sets the folder to serve.</dd></div>
+<div><dt><code>wget http://&lt;your-ip&gt;:8000/&lt;file&gt;</code></dt><dd>On the receiving machine, download the file from your server.</dd></div>
 </dl>
 
 <h2 id="decode">Decoding and decompressing</h2>
