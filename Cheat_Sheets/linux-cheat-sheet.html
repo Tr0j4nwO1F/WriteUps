@@ -29,6 +29,15 @@ ol { padding-left:22px; } ol li { margin:6px 0; }
 table { width:100%; border-collapse:collapse; margin:8px 0; font-size:.93em; }
 th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
 th { color:var(--muted); }
+pre.term { background:#0c1016; color:#d3d7cf; border:1px solid #2a3340; line-height:1.55; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+pre.term code { color:inherit; }
+.term .ps { color:#8ae234; user-select:none; -webkit-user-select:none; } .term .ps b { color:#fff; }
+.term .c { color:#8ae234; font-weight:bold; } .term .sudo { color:#fce94f; font-weight:bold; }
+.term .o { color:#34e2e2; } .term .str { color:#fce94f; } .term .v { color:#ad7fa8; }
+.term .op { color:#ef2929; } .term .kw { color:#ad7fa8; font-weight:bold; }
+.term .p { color:#729fcf; } .term .cm { color:#7f8a96; font-style:italic; }
+.term .ph { color:#fcaf3e; }
+.term .sec { color:#34e2e2; font-weight:bold; } .term .key { color:#729fcf; }
 @media (max-width:620px) { dl div { grid-template-columns:1fr; } }
 @media print {
   :root { --bg:#fff; --text:#000; --muted:#333; --accent:#075e64; --line:#ccc; --code:#f1f3f5; }
@@ -341,81 +350,81 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <p>A safe practice run on one machine: copy <code>~/to_backup</code> into <code>~/synced_backup</code> every minute, using SSH to <code>127.0.0.1</code> (your own computer) as if it were a remote server. It needs the SSH server (see "SSH, NFS and VPN" above).</p>
 
 <h3>1. Create the folders and a test file</h3>
-<pre><code>mkdir ~/to_backup ~/synced_backup
-touch ~/to_backup/testfile.txt</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">mkdir</span> <span class="p">~/to_backup</span> <span class="p">~/synced_backup</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">touch</span> <span class="p">~/to_backup/testfile.txt</span></code></pre>
 <h3>2. Set up passwordless SSH to yourself</h3>
 <p>A dedicated key avoids overwriting an existing <code>id_rsa</code>.</p>
-<pre><code>sudo apt install openssh-server -y
-ssh-keygen -t ed25519 -f ~/.ssh/backup_key -N ""
-ssh-copy-id -i ~/.ssh/backup_key.pub $(whoami)@127.0.0.1</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apt</span> install openssh-server <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ssh-keygen</span> <span class="o">-t</span> ed25519 <span class="o">-f</span> <span class="p">~/.ssh/backup_key</span> <span class="o">-N</span> <span class="str">""</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ssh-copy-id</span> <span class="o">-i</span> <span class="p">~/.ssh/backup_key.pub</span> <span class="v">$(whoami)</span>@127.0.0.1</code></pre>
 <h3>3. Write the backup script</h3>
 <p>The quoted <code>'EOF'</code> stops your shell from filling in the variables now, so they are resolved when the script runs. <code>whoami</code> is used because cron does not always set <code>$USER</code>.</p>
-<pre><code>cat &lt;&lt; 'EOF' &gt; ~/RSYNC_Backup.sh
-#!/bin/bash
-rsync -avz -e "ssh -i $HOME/.ssh/backup_key" "$HOME/to_backup/" "$(whoami)@127.0.0.1:synced_backup/"
-EOF
-chmod +x ~/RSYNC_Backup.sh</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">cat</span> <span class="op">&lt;&lt;</span> <span class="str">'EOF'</span> <span class="op">&gt;</span> <span class="p">~/RSYNC_Backup.sh</span>
+<span class="cm">#!/bin/bash</span>
+<span class="c">rsync</span> <span class="o">-avz</span> <span class="o">-e</span> <span class="str">"ssh -i <span class="v">$HOME</span>/.ssh/backup_key"</span> <span class="str">"<span class="v">$HOME</span>/to_backup/"</span> <span class="str">"<span class="v">$(whoami)</span>@127.0.0.1:synced_backup/"</span>
+<span class="c">EOF</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">chmod</span> +x <span class="p">~/RSYNC_Backup.sh</span></code></pre>
 <h3>4. Run it once by hand</h3>
-<pre><code>~/RSYNC_Backup.sh
-ls ~/synced_backup        # testfile.txt should be here</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">~/RSYNC_Backup.sh</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ls</span> <span class="p">~/synced_backup</span>        <span class="cm"># testfile.txt should be here</span></code></pre>
 <h3>5. Schedule it every minute</h3>
 <p>Run <code>crontab -e</code> and add this line. Cron uses a short environment, so the script is called by full path, and its output goes to a log.</p>
-<pre><code>* * * * * $HOME/RSYNC_Backup.sh &gt;&gt; $HOME/backup.log 2&gt;&amp;1</code></pre>
+<pre class="term"><code><span class="str">* * * * *</span> <span class="v">$HOME</span><span class="p">/RSYNC_Backup.sh</span> <span class="op">&gt;&gt;</span> <span class="v">$HOME</span><span class="p">/backup.log</span> <span class="op">2&gt;&amp;1</span></code></pre>
 <h3>6. Check that it works, then clean up</h3>
-<pre><code>touch ~/to_backup/new_file.txt
-sleep 60
-ls ~/synced_backup        # new_file.txt appears within a minute
-tail ~/backup.log         # the rsync output of each run
-crontab -e                # delete the line from step 5 when you are done</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">touch</span> <span class="p">~/to_backup/new_file.txt</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">sleep</span> 60
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ls</span> <span class="p">~/synced_backup</span>        <span class="cm"># new_file.txt appears within a minute</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">tail</span> <span class="p">~/backup.log</span>         <span class="cm"># the rsync output of each run</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">crontab</span> <span class="o">-e</span>                <span class="cm"># delete the line from step 5 when you are done</span></code></pre>
 <p>Only the changed files are sent each time, so later runs are almost instant. For a real backup, change the folders, use a real server instead of <code>127.0.0.1</code>, and run every hour or every night (<code>0 2 * * *</code>).</p>
 
 <h2 id="tutorial2">Tutorial 2: an incremental backup with a systemd timer</h2>
 <p>A more complete setup, adapted from a Learn Linux TV video. It copies a folder to a backup drive every night, <strong>keeps the old version of every file that changes or is deleted</strong>, refuses to run if the drive is not mounted, and raises an alert if a backup does not happen. Tutorial 1 used cron, this one uses a systemd timer.</p>
 <p>Afterwards the backup drive looks like this:</p>
-<pre><code>/mnt/backup/
-├── current/                 the latest copy of your files
-├── previous/
-│   ├── 2026-12-20/          versions replaced or deleted on that day
-│   └── 2026-12-21/
-└── logs/                    backup.log and backup_error.log</code></pre>
+<pre class="term"><code><span class="p">/mnt/backup/</span>
+<span class="p">├── current/</span>                 <span class="cm">the latest copy of your files</span>
+<span class="p">├── previous/</span>
+<span class="p">│   ├── 2026-12-20/</span>          <span class="cm">versions replaced or deleted on that day</span>
+<span class="p">│   └── 2026-12-21/</span>
+<span class="p">└── logs/</span>                    <span class="cm">backup.log and backup_error.log</span></code></pre>
 <h3>1. Install rsync and mount the backup drive</h3>
 <p>The destination must be a separate disk or share, mounted at <code>/mnt/backup</code>. For an NFS share, install <code>nfs-common</code> too.</p>
-<pre><code>sudo apt install rsync nfs-common -y
-sudo mkdir -p /mnt/backup
-sudo mount &lt;ip&gt;:/&lt;share&gt; /mnt/backup     # NFS share
-# or a local drive: sudo mount /dev/sdb1 /mnt/backup
-mountpoint /mnt/backup                   # prints "is a mountpoint"
-mkdir ~/my_files &amp;&amp; touch ~/my_files/one.txt ~/my_files/two.txt</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apt</span> install rsync nfs-common <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mkdir</span> <span class="o">-p</span> <span class="p">/mnt/backup</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mount</span> <span class="ph">&lt;ip&gt;</span><span class="p">:/</span><span class="ph">&lt;share&gt;</span> <span class="p">/mnt/backup</span>     <span class="cm"># NFS share</span>
+<span class="cm"># or a local drive: sudo mount /dev/sdb1 /mnt/backup</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">mountpoint</span> <span class="p">/mnt/backup</span>                   <span class="cm"># prints "is a mountpoint"</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">mkdir</span> <span class="p">~/my_files</span> <span class="op">&amp;&amp;</span> <span class="c">touch</span> <span class="p">~/my_files/one.txt</span> <span class="p">~/my_files/two.txt</span></code></pre>
 <h3>2. Write the script</h3>
 <p>Save it as <code>backup.sh</code> (the next step moves it into place).</p>
-<pre><code>#!/bin/bash
+<pre class="term"><code><span class="cm">#!/bin/bash</span>
 
-BACKUP_SOURCE="/home/&lt;user&gt;/my_files"
-BACKUP_MOUNT="/mnt/backup"
-BACKUP_DEST="$BACKUP_MOUNT/current"
-CURRENT_DATE=$(date +%Y-%m-%d)
-LOG_PATH="$BACKUP_MOUNT/logs"
-PREVIOUS_FILES="$BACKUP_MOUNT/previous/$CURRENT_DATE"
-HEALTHCHECK_URL="https://hc-ping.com/your-uuid-here"
+<span class="v">BACKUP_SOURCE</span><span class="op">=</span><span class="str">"/home/&lt;user&gt;/my_files"</span>
+<span class="v">BACKUP_MOUNT</span><span class="op">=</span><span class="str">"/mnt/backup"</span>
+<span class="v">BACKUP_DEST</span><span class="op">=</span><span class="str">"<span class="v">$BACKUP_MOUNT</span>/current"</span>
+<span class="v">CURRENT_DATE</span><span class="op">=</span><span class="v">$(date +%Y-%m-%d)</span>
+<span class="v">LOG_PATH</span><span class="op">=</span><span class="str">"<span class="v">$BACKUP_MOUNT</span>/logs"</span>
+<span class="v">PREVIOUS_FILES</span><span class="op">=</span><span class="str">"<span class="v">$BACKUP_MOUNT</span>/previous/<span class="v">$CURRENT_DATE</span>"</span>
+<span class="v">HEALTHCHECK_URL</span><span class="op">=</span><span class="str">"https://hc-ping.com/your-uuid-here"</span>
 
-# Safety check: stop if the backup drive is not mounted
-if ! mountpoint -q "$BACKUP_MOUNT"; then
-    exit 1
-fi
+<span class="cm"># Safety check: stop if the backup drive is not mounted</span>
+<span class="kw">if</span> <span class="kw">!</span> <span class="c">mountpoint</span> <span class="o">-q</span> <span class="str">"<span class="v">$BACKUP_MOUNT</span>"</span><span class="op">;</span> <span class="kw">then</span>
+    <span class="c">exit</span> 1
+<span class="kw">fi</span>
 
-# Create the folders for logs and old versions
-mkdir -p "$LOG_PATH" "$PREVIOUS_FILES"
+<span class="cm"># Create the folders for logs and old versions</span>
+<span class="c">mkdir</span> <span class="o">-p</span> <span class="str">"<span class="v">$LOG_PATH</span>"</span> <span class="str">"<span class="v">$PREVIOUS_FILES</span>"</span>
 
-# Run rsync: normal output and errors go to separate logs
-rsync -av --delete --backup --backup-dir="$PREVIOUS_FILES" \
-    "$BACKUP_SOURCE" "$BACKUP_DEST" \
-    &gt; "$LOG_PATH/backup.log" \
-    2&gt; "$LOG_PATH/backup_error.log"
+<span class="cm"># Run rsync: normal output and errors go to separate logs</span>
+<span class="c">rsync</span> <span class="o">-av</span> <span class="o">--delete</span> <span class="o">--backup</span> <span class="o">--backup-dir=</span><span class="str">"<span class="v">$PREVIOUS_FILES</span>"</span> <span class="op">\</span>
+    <span class="str">"<span class="v">$BACKUP_SOURCE</span>"</span> <span class="str">"<span class="v">$BACKUP_DEST</span>"</span> <span class="op">\</span>
+    <span class="op">&gt;</span> <span class="str">"<span class="v">$LOG_PATH</span>/backup.log"</span> <span class="op">\</span>
+    <span class="op">2&gt;</span> <span class="str">"<span class="v">$LOG_PATH</span>/backup_error.log"</span>
 
-# Only if rsync succeeded, tell healthchecks.io
-if [ $? -eq 0 ]; then
-    curl -fsS -m 10 --retry 5 "$HEALTHCHECK_URL" &gt; /dev/null
-fi</code></pre>
+<span class="cm"># Only if rsync succeeded, tell healthchecks.io</span>
+<span class="kw">if</span> <span class="c">[</span> <span class="v">$?</span> <span class="o">-eq</span> 0 ]<span class="op">;</span> <span class="kw">then</span>
+    <span class="c">curl</span> <span class="o">-fsS</span> <span class="o">-m</span> 10 <span class="o">--retry</span> 5 <span class="str">"<span class="v">$HEALTHCHECK_URL</span>"</span> <span class="op">&gt;</span> <span class="p">/dev/null</span>
+<span class="kw">fi</span></code></pre>
 <p><strong>Why each part is there:</strong></p>
 <ul>
 <li><code>mountpoint -q</code> is the safety check. If the drive is not mounted, <code>/mnt/backup</code> is just an empty folder on your system disk, and rsync would silently fill it. Exiting with code 1 avoids that, and also skips the healthcheck ping.</li>
@@ -427,44 +436,44 @@ fi</code></pre>
 
 <h3>3. Test with a dry run</h3>
 <p><code>-n</code> lists what would be copied without copying anything. Then run the script once and look at the result.</p>
-<pre><code>rsync -avn --delete ~/my_files /mnt/backup/current
-bash backup.sh
-ls /mnt/backup/current /mnt/backup/logs
-echo "change" &gt;&gt; ~/my_files/one.txt; rm ~/my_files/two.txt
-bash backup.sh
-ls -R /mnt/backup/previous               # the old one.txt and two.txt are here</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">rsync</span> <span class="o">-avn</span> <span class="o">--delete</span> <span class="p">~/my_files</span> <span class="p">/mnt/backup/current</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">bash</span> backup.sh
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ls</span> <span class="p">/mnt/backup/current</span> <span class="p">/mnt/backup/logs</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">echo</span> <span class="str">"change"</span> <span class="op">&gt;&gt;</span> <span class="p">~/my_files/one.txt</span><span class="op">;</span> <span class="c">rm</span> <span class="p">~/my_files/two.txt</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">bash</span> backup.sh
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ls</span> <span class="o">-R</span> <span class="p">/mnt/backup/previous</span>               <span class="cm"># the old one.txt and two.txt are here</span></code></pre>
 <h3>4. Move the script somewhere safe</h3>
 <p>The timer runs it as root, so only root should be able to edit it.</p>
-<pre><code>sudo mv backup.sh /usr/local/bin/backup.sh
-sudo chown root:root /usr/local/bin/backup.sh
-sudo chmod 700 /usr/local/bin/backup.sh</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mv</span> backup.sh <span class="p">/usr/local/bin/backup.sh</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">chown</span> root:root <span class="p">/usr/local/bin/backup.sh</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">chmod</span> 700 <span class="p">/usr/local/bin/backup.sh</span></code></pre>
 <h3>5. Create the service and the timer</h3>
 <p>The <em>service</em> says what to run. The <em>timer</em> says when. <code>Type=oneshot</code> means "run once and exit". <code>OnCalendar=midnight</code> is every day at 00:00, and <code>Persistent=true</code> runs a missed backup at the next boot if the computer was off.</p>
 <p><code>/etc/systemd/system/backup.service</code></p>
-<pre><code>[Unit]
-Description=Run a daily backup
-After=network-online.target
-Wants=network-online.target
+<pre class="term"><code><span class="sec">[Unit]</span>
+<span class="key">Description</span><span class="op">=</span>Run a daily backup
+<span class="key">After</span><span class="op">=</span>network-online.target
+<span class="key">Wants</span><span class="op">=</span>network-online.target
 
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/backup.sh</code></pre>
+<span class="sec">[Service]</span>
+<span class="key">Type</span><span class="op">=</span>oneshot
+<span class="key">ExecStart</span><span class="op">=</span>/usr/local/bin/backup.sh</code></pre>
 <p><code>/etc/systemd/system/backup.timer</code></p>
-<pre><code>[Unit]
-Description=Run daily backup timer
+<pre class="term"><code><span class="sec">[Unit]</span>
+<span class="key">Description</span><span class="op">=</span>Run daily backup timer
 
-[Timer]
-OnCalendar=midnight
-Persistent=true
+<span class="sec">[Timer]</span>
+<span class="key">OnCalendar</span><span class="op">=</span>midnight
+<span class="key">Persistent</span><span class="op">=</span>true
 
-[Install]
-WantedBy=timers.target</code></pre>
+<span class="sec">[Install]</span>
+<span class="key">WantedBy</span><span class="op">=</span>timers.target</code></pre>
 <p>Only the timer is enabled. It starts the service by itself, because they share the name <code>backup</code>.</p>
-<pre><code>sudo systemctl daemon-reload
-sudo systemctl enable --now backup.timer
-systemctl list-timers --all | grep backup    # shows the next run
-sudo systemctl start backup.service          # run it now to test
-journalctl -u backup.service                 # see how the last run went</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">systemctl</span> daemon-reload
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">systemctl</span> enable <span class="o">--now</span> backup.timer
+<span class="ps">└──╼ <b>$</b> </span><span class="c">systemctl</span> list-timers <span class="o">--all</span> <span class="op">|</span> <span class="c">grep</span> backup    <span class="cm"># shows the next run</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">systemctl</span> start backup.service          <span class="cm"># run it now to test</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">journalctl</span> <span class="o">-u</span> backup.service                 <span class="cm"># see how the last run went</span></code></pre>
 <h3>6. Get an alert when a backup is missed</h3>
 <ol>
 <li>Create a free account at <strong>healthchecks.io</strong> and add a check with a period of 1 day and a grace time of a few hours.</li>
