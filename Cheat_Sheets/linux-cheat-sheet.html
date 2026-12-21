@@ -67,6 +67,7 @@ pre.term code { color:inherit; }
     <a href="#network">Network and processes</a>
     <a href="#netservices">SSH, NFS and VPN</a>
     <a href="#webservers">Web servers and transfers</a>
+    <a href="#disks">File systems and disks</a>
     <a href="#backup">Backups (rsync)</a>
     <a href="#decode">Decoding</a>
     <a href="#remote">SSH and Netcat</a>
@@ -268,6 +269,58 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>php -S 127.0.0.1:8080 -t &lt;folder&gt;</code></dt><dd><code>-t</code> sets the folder to serve.</dd></div>
 <div><dt><code>wget http://&lt;your-ip&gt;:8000/&lt;file&gt;</code></dt><dd>On the receiving machine, download the file from your server.</dd></div>
 </dl>
+
+<h2 id="disks">File systems, inodes, disks and mounting</h2>
+<p>A file system decides how files are stored on a disk. Pick one for crash recovery, file size, speed and compatibility with other systems.</p>
+<table>
+<tr><th>File system</th><th>Journaling</th><th>Best for</th></tr>
+<tr><td><strong>ext2</strong></td><td>No</td><td>Low-overhead storage, such as older USB drives</td></tr>
+<tr><td><strong>ext3</strong></td><td>Yes</td><td>Older Linux setups that need crash recovery</td></tr>
+<tr><td><strong>ext4</strong></td><td>Yes</td><td>The default on most modern Linux systems: a good balance of speed and reliability</td></tr>
+<tr><td><strong>Btrfs</strong></td><td>Yes</td><td>Snapshots and built-in data integrity checks</td></tr>
+<tr><td><strong>XFS</strong></td><td>Yes</td><td>High performance and very large files</td></tr>
+<tr><td><strong>NTFS</strong></td><td>Yes</td><td>Dual-boot machines, or drives shared with Windows</td></tr>
+</table>
+<p><strong>Journaling</strong> means the file system writes down what it is about to do before doing it, so after a crash or power cut it can finish or undo the operation instead of ending up corrupted.</p>
+
+<h3>How Linux organizes files</h3>
+<p>Everything lives in one tree that starts at the root directory <code>/</code>. Other drives are attached (mounted) onto folders in that tree.</p>
+<dl>
+<div><dt><code>ls -il</code><code>stat &lt;file&gt;</code></dt><dd><strong>Inode.</strong> A data structure holding a file's metadata: permissions, owner, size, timestamps and where its data sits on disk. It does <em>not</em> hold the file's name or content (the folder links the name to the inode). The <strong>inode table</strong> is the database the kernel uses to find files fast. <code>ls -i</code> shows the inode number.</dd></div>
+<div><dt><code>df -i</code></dt><dd><strong>Inode exhaustion.</strong> Every file uses one inode, so a drive holding millions of tiny files can run out of inodes while it still has free space. Symptom: "No space left on device" even though <code>df -h</code> shows room. <code>df -i</code> shows inodes used and free.</dd></div>
+<div><dt><code>ls -l</code></dt><dd><strong>File types</strong> show as the first character: <code>-</code> regular file (text or binary data), <code>d</code> directory (a container holding references to other files), <code>l</code> symbolic link.</dd></div>
+<div><dt><code>ln -s &lt;target&gt; &lt;link&gt;</code><code>readlink -f &lt;link&gt;</code></dt><dd><strong>Symbolic link (symlink).</strong> A shortcut that points to another file or folder without copying its data. Delete the target and the link is left broken. <code>readlink -f</code> shows where it really leads.</dd></div>
+<div><dt><code>-rwxr-x---</code></dt><dd><strong>Permissions</strong> are read (<code>r</code>), write (<code>w</code>) and execute (<code>x</code>), set separately for three groups: the owner, the owning group, and everyone else. This one reads: owner <code>rwx</code>, group <code>r-x</code>, others nothing. Change them with <code>chmod</code>.</dd></div>
+</dl>
+
+<h3>Disks, mounting and swap</h3>
+<p>A physical drive is split into <strong>partitions</strong>, each is <strong>formatted</strong> with a file system, then <strong>mounted</strong> on a folder (the mount point).</p>
+<dl>
+<div><dt><code>sudo fdisk -l</code><code>lsblk</code></dt><dd>List disks and their partitions (such as <code>/dev/sda1</code>). <code>lsblk</code> shows them as a tree with their mount points.</dd></div>
+<div><dt><code>blkid</code></dt><dd>Show each partition's <strong>UUID</strong> (a permanent ID) and file system type.</dd></div>
+<div><dt><code>mount</code><code>findmnt</code></dt><dd>Show what is mounted and where. <code>findmnt</code> prints it as a tree.</dd></div>
+<div><dt><code>sudo mkdir -p /mnt/usb</code><code>sudo mount /dev/sdb1 /mnt/usb</code></dt><dd>Mount a partition. The folder must exist first. Its files then appear under <code>/mnt/usb</code>.</dd></div>
+<div><dt><code>sudo umount /mnt/usb</code></dt><dd>Unmount it (the command is <code>umount</code>, with no "n"). Always do this before unplugging a drive so pending writes are saved.</dd></div>
+<div><dt><code>lsof /mnt/usb</code><code>lsof | grep &lt;username&gt;</code></dt><dd><strong>Busy drive.</strong> You cannot unmount while a process is reading or writing on it ("target is busy"). <code>lsof</code> lists open files: find the process, close it, then run <code>umount</code> again. <code>fuser -vm /mnt/usb</code> is a shorter way to list them.</dd></div>
+<div><dt><code>sudo mkfs.ext4 /dev/sdb1</code></dt><dd>Format a partition with ext4. <strong>This erases everything on it</strong>, so check the device name with <code>lsblk</code> first.</dd></div>
+<div><dt><code>cat /etc/fstab</code></dt><dd>The list of drives mounted automatically at boot.</dd></div>
+<div><dt><code>UUID=&lt;uuid&gt; /mnt/data ext4 defaults 0 2</code></dt><dd>An <code>/etc/fstab</code> line. Columns: what to mount, where, file system type, options, dump flag (<code>0</code>, unused today), fsck order (<code>2</code> for data drives, <code>1</code> for <code>/</code>, <code>0</code> never). Use the UUID from <code>blkid</code>, because names like <code>/dev/sdb1</code> can change between boots. Add <code>noauto</code> to the options to stop it mounting at startup.</dd></div>
+<div><dt><code>sudo mount -a</code></dt><dd>Mount everything in <code>/etc/fstab</code> now. Run it after editing the file: an error here is better than a machine that fails to boot.</dd></div>
+<div><dt><code>sudo mkswap /dev/sdX</code><code>sudo swapon /dev/sdX</code></dt><dd><strong>Swap</strong> is disk space used as overflow when RAM is full, and where the system state is saved during hibernation. <code>mkswap</code> formats a partition for it and <code>swapon</code> starts using it. Replace <code>sdX</code> with the real partition. <strong>Encrypt swap</strong> if the machine handles sensitive data, since memory contents (even passwords) can end up there.</dd></div>
+<div><dt><code>swapon --show</code><code>free -h</code></dt><dd>Check that swap is active and how much RAM and swap are used. <code>sudo swapoff /dev/sdX</code> turns it off.</dd></div>
+</dl>
+
+<h3>Try it safely: a virtual disk</h3>
+<p>This uses an ordinary file as a disk, so no real drive is touched.</p>
+<pre class="term"><code><span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">dd</span> if=<span class="p">/dev/zero</span> of=disk.img bs=1M count=64     <span class="cm"># a 64 MB empty file</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">mkfs.ext4</span> disk.img                             <span class="cm"># put an ext4 file system in it</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mkdir</span> <span class="o">-p</span> <span class="p">/mnt/test</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mount</span> <span class="o">-o</span> loop disk.img <span class="p">/mnt/test</span>          <span class="cm"># attach it like a real drive</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">df</span> <span class="o">-h</span> <span class="p">/mnt/test</span> <span class="op">&amp;&amp;</span> <span class="c">df</span> <span class="o">-i</span> <span class="p">/mnt/test</span>             <span class="cm"># space and inodes</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">touch</span> <span class="p">/mnt/test/hello.txt</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">ls</span> <span class="o">-il</span> <span class="p">/mnt/test</span>                               <span class="cm"># inode number of the new file</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">umount</span> <span class="p">/mnt/test</span>                          <span class="cm"># detach it</span>
+<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">rm</span> disk.img</code></pre>
 
 <h2 id="backup">Backups (rsync, Duplicity, Deja Dup)</h2>
 <p>Ubuntu has three main backup tools. They trade speed, encryption and ease of use differently.</p>
