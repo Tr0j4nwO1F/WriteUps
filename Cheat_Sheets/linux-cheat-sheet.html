@@ -22,12 +22,20 @@ dt, dd { margin:0; }
 code { font-family:"Cascadia Mono", Consolas, monospace; font-size:.88em; background:var(--code); border-radius:4px; padding:2px 5px; overflow-wrap:anywhere; }
 dt code { display:block; width:fit-content; max-width:100%; white-space:pre-wrap; }
 dt code + code { margin-top:4px; }
+pre { margin:8px 0; padding:10px 14px; background:var(--code); border-radius:6px; overflow-x:auto; font-size:.88em; }
+pre code { background:none; padding:0; overflow-wrap:normal; }
+h3 { margin:20px 0 2px; font-size:1rem; }
+ol { padding-left:22px; } ol li { margin:6px 0; }
+table { width:100%; border-collapse:collapse; margin:8px 0; font-size:.93em; }
+th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); }
 @media (max-width:620px) { dl div { grid-template-columns:1fr; } }
 @media print {
   :root { --bg:#fff; --text:#000; --muted:#333; --accent:#075e64; --line:#ccc; --code:#f1f3f5; }
   body { font-size:11px; }
   main { padding:0; max-width:none; }
   nav { display:none; }
+  pre { white-space:pre-wrap; }
   h2 { margin-top:16px; break-after:avoid; }
 }
 </style>
@@ -50,9 +58,11 @@ dt code + code { margin-top:4px; }
     <a href="#network">Network and processes</a>
     <a href="#netservices">SSH, NFS and VPN</a>
     <a href="#webservers">Web servers and transfers</a>
+    <a href="#backup">Backups (rsync)</a>
     <a href="#decode">Decoding</a>
     <a href="#remote">SSH and Netcat</a>
     <a href="#crypto">Decryption</a>
+    <a href="#tutorial">Tutorial: automatic backup</a>
   </nav>
 </header>
 
@@ -249,6 +259,59 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>wget http://&lt;your-ip&gt;:8000/&lt;file&gt;</code></dt><dd>On the receiving machine, download the file from your server.</dd></div>
 </dl>
 
+<h2 id="backup">Backups (rsync, Duplicity, Deja Dup)</h2>
+<p>Ubuntu has three main backup tools. They trade speed, encryption and ease of use differently.</p>
+<table>
+<tr><th>Tool</th><th>Interface</th><th>Encryption built in</th><th>Best for</th></tr>
+<tr><td><strong>rsync</strong></td><td>Command line</td><td>No (use it over SSH)</td><td>Fast, incremental copies, local or remote</td></tr>
+<tr><td><strong>Duplicity</strong></td><td>Command line</td><td>Yes</td><td>Encrypted backups to a remote server or cloud storage</td></tr>
+<tr><td><strong>Deja Dup</strong></td><td>Desktop app</td><td>Yes</td><td>Simple desktop backups (it uses rsync or Duplicity underneath)</td></tr>
+</table>
+
+<h3>rsync commands</h3>
+<p>rsync only transfers the parts of files that changed, which saves time and bandwidth. In <code>user@host:/path</code>, <code>user</code> is the account on the remote machine.</p>
+<dl>
+<div><dt><code>sudo apt install rsync -y</code></dt><dd>Install rsync.</dd></div>
+<div><dt><code>rsync -av /src/dir user@host:/dest/dir</code></dt><dd>Back up a folder to a remote machine, keeping permissions and timestamps. Swap the two paths to copy between local folders.</dd></div>
+<div><dt><code>rsync -av /src/dir/ user@host:/dest/dir/</code></dt><dd><strong>Trailing slash matters.</strong> <code>/src/dir</code> copies the folder itself into the destination. <code>/src/dir/</code> copies only what is inside it.</dd></div>
+<div><dt><code>rsync -avz --backup --backup-dir=/backup/old --delete /src/dir user@host:/dest/dir</code></dt><dd>Compressed, incremental sync that keeps old versions. Files that changed are moved into <code>/backup/old</code> instead of being overwritten, and files deleted at the source are deleted at the destination too.</dd></div>
+<div><dt><code>rsync -avn --delete /src/dir/ user@host:/dest/dir/</code></dt><dd><code>-n</code> (<code>--dry-run</code>) shows what <em>would</em> happen without changing anything. <strong>Always do this first when using <code>--delete</code>.</strong></dd></div>
+<div><dt><code>rsync -av user@host:/dest/dir /src/dir</code></dt><dd>Restore from a backup: the same command with source and destination swapped.</dd></div>
+<div><dt><code>rsync -avz -e ssh /src/dir user@host:/dest/dir</code></dt><dd>Send the data through an encrypted SSH tunnel. rsync has no encryption of its own.</dd></div>
+<div><dt><code>rsync -avz -e "ssh -p 2222 -i ~/.ssh/backup_key" /src/dir/ user@host:/dest/dir/</code></dt><dd>Use another SSH port (<code>-p</code>) or a specific key (<code>-i</code>).</dd></div>
+<div><dt><code>rsync -av --exclude '*.tmp' --exclude 'cache/' /src/dir/ /dest/dir/</code></dt><dd>Skip files that match a pattern.</dd></div>
+</dl>
+
+<h3>What the options mean</h3>
+<dl>
+<div><dt><code>-a</code></dt><dd><strong>Archive.</strong> Recurse into folders and keep permissions, timestamps, symbolic links and ownership.</dd></div>
+<div><dt><code>-v</code></dt><dd><strong>Verbose.</strong> Print each file as it is transferred.</dd></div>
+<div><dt><code>-z</code></dt><dd><strong>Compress</strong> the data while sending it. Helps on slow networks, not on a local copy.</dd></div>
+<div><dt><code>--backup</code> <code>--backup-dir=&lt;dir&gt;</code></dt><dd>Keep the older version of every changed file in a separate folder instead of overwriting it.</dd></div>
+<div><dt><code>--delete</code></dt><dd>Remove files from the destination that no longer exist in the source. This makes the destination a mirror, and a wrong source path can wipe it.</dd></div>
+<div><dt><code>-e ssh</code></dt><dd>Run the transfer over SSH, which encrypts it.</dd></div>
+</dl>
+
+<h3>Encrypting the backup itself</h3>
+<p>SSH only protects data on the way. To protect it at rest, add one of these:</p>
+<dl>
+<div><dt><code>gpg -c backup.tar</code><code>gpg backup.tar.gpg</code></dt><dd><strong>GnuPG.</strong> Encrypt a file with a password (creates <code>backup.tar.gpg</code>), then decrypt it.</dd></div>
+<div><dt><code>eCryptfs</code></dt><dd>Encrypts a folder, such as a home directory, on the fly.</dd></div>
+<div><dt><code>LUKS</code> (<code>cryptsetup</code>)</dt><dd>Encrypts a whole disk or partition, such as a backup drive.</dd></div>
+<div><dt><code>sudo apt install duplicity -y</code><code>duplicity /src/dir sftp://user@host//backups</code></dt><dd><strong>Duplicity</strong> encrypts for you (with GnuPG) and makes incremental backups. A double slash after the host means an absolute path.</dd></div>
+<div><dt><code>duplicity restore sftp://user@host//backups /restore/dir</code></dt><dd>Restore a Duplicity backup into a folder.</dd></div>
+</dl>
+
+<h3>Automating backups (SSH and cron)</h3>
+<p>For unattended remote backups you need three things: a login without a password prompt, a script, and a schedule.</p>
+<ol>
+<li><strong>Create an SSH key pair:</strong> <code>ssh-keygen -t ed25519 -f ~/.ssh/backup_key -N ""</code>. The empty passphrase (<code>-N ""</code>) lets it run without you, so anyone who gets the private key can log in. Use a dedicated key and keep it in <code>~/.ssh</code> with <code>chmod 600</code>. (<code>-t rsa -b 2048</code> also works but is older.)</li>
+<li><strong>Copy the public key to the backup server:</strong> <code>ssh-copy-id -i ~/.ssh/backup_key.pub user@backup_server</code>.</li>
+<li><strong>Write the script</strong> (for example <code>RSYNC_Backup.sh</code>), starting with <code>#!/bin/bash</code> and containing your <code>rsync</code> command.</li>
+<li><strong>Make it executable:</strong> <code>chmod +x RSYNC_Backup.sh</code>. Check that only you can edit it (<code>ls -l</code>), or someone else could change what runs on a schedule.</li>
+<li><strong>Schedule it:</strong> <code>crontab -e</code>, then add a line such as <code>0 * * * * /path/to/RSYNC_Backup.sh</code> (every hour, on the hour).</li>
+</ol>
+
 <h2 id="decode">Decoding and decompressing</h2>
 <dl>
 <div><dt><code>base64 -d data.txt</code></dt><dd>Decode Base64 (an encoding, not encryption).</dd></div>
@@ -272,6 +335,38 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>openssl enc -d -aes-256-cbc -a -in encrypted.txt -out decrypted.txt</code></dt><dd>Use <code>-a</code> if the input is Base64 text.</dd></div>
 <div><dt><code>openssl enc -d -aes-256-cbc -in encrypted.txt -out decrypted.txt -pass pass:&lt;password&gt;</code></dt><dd>Give the password in the command. It may be saved in your shell history.</dd></div>
 </dl>
+
+<h2 id="tutorial">Tutorial: an automatic backup in 6 steps</h2>
+<p>A safe practice run on one machine: copy <code>~/to_backup</code> into <code>~/synced_backup</code> every minute, using SSH to <code>127.0.0.1</code> (your own computer) as if it were a remote server. It needs the SSH server (see "SSH, NFS and VPN" above).</p>
+
+<h3>1. Create the folders and a test file</h3>
+<pre><code>mkdir ~/to_backup ~/synced_backup
+touch ~/to_backup/testfile.txt</code></pre>
+<h3>2. Set up passwordless SSH to yourself</h3>
+<p>A dedicated key avoids overwriting an existing <code>id_rsa</code>.</p>
+<pre><code>sudo apt install openssh-server -y
+ssh-keygen -t ed25519 -f ~/.ssh/backup_key -N ""
+ssh-copy-id -i ~/.ssh/backup_key.pub $(whoami)@127.0.0.1</code></pre>
+<h3>3. Write the backup script</h3>
+<p>The quoted <code>'EOF'</code> stops your shell from filling in the variables now, so they are resolved when the script runs. <code>whoami</code> is used because cron does not always set <code>$USER</code>.</p>
+<pre><code>cat &lt;&lt; 'EOF' &gt; ~/RSYNC_Backup.sh
+#!/bin/bash
+rsync -avz -e "ssh -i $HOME/.ssh/backup_key" "$HOME/to_backup/" "$(whoami)@127.0.0.1:synced_backup/"
+EOF
+chmod +x ~/RSYNC_Backup.sh</code></pre>
+<h3>4. Run it once by hand</h3>
+<pre><code>~/RSYNC_Backup.sh
+ls ~/synced_backup        # testfile.txt should be here</code></pre>
+<h3>5. Schedule it every minute</h3>
+<p>Run <code>crontab -e</code> and add this line. Cron uses a short environment, so the script is called by full path, and its output goes to a log.</p>
+<pre><code>* * * * * $HOME/RSYNC_Backup.sh &gt;&gt; $HOME/backup.log 2&gt;&amp;1</code></pre>
+<h3>6. Check that it works, then clean up</h3>
+<pre><code>touch ~/to_backup/new_file.txt
+sleep 60
+ls ~/synced_backup        # new_file.txt appears within a minute
+tail ~/backup.log         # the rsync output of each run
+crontab -e                # delete the line from step 5 when you are done</code></pre>
+<p>Only the changed files are sent each time, so later runs are almost instant. For a real backup, change the folders, use a real server instead of <code>127.0.0.1</code>, and run every hour or every night (<code>0 2 * * *</code>).</p>
 
 <p>Need more detail on a command? Run <code>man &lt;command&gt;</code>.</p>
 </main>
