@@ -62,7 +62,8 @@ th { color:var(--muted); }
     <a href="#decode">Decoding</a>
     <a href="#remote">SSH and Netcat</a>
     <a href="#crypto">Decryption</a>
-    <a href="#tutorial">Tutorial: automatic backup</a>
+    <a href="#tutorial">Tutorial 1: SSH and cron</a>
+    <a href="#tutorial2">Tutorial 2: systemd timer</a>
   </nav>
 </header>
 
@@ -336,7 +337,7 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>openssl enc -d -aes-256-cbc -in encrypted.txt -out decrypted.txt -pass pass:&lt;password&gt;</code></dt><dd>Give the password in the command. It may be saved in your shell history.</dd></div>
 </dl>
 
-<h2 id="tutorial">Tutorial: an automatic backup in 6 steps</h2>
+<h2 id="tutorial">Tutorial 1: an automatic backup with SSH and cron (6 steps)</h2>
 <p>A safe practice run on one machine: copy <code>~/to_backup</code> into <code>~/synced_backup</code> every minute, using SSH to <code>127.0.0.1</code> (your own computer) as if it were a remote server. It needs the SSH server (see "SSH, NFS and VPN" above).</p>
 
 <h3>1. Create the folders and a test file</h3>
@@ -367,6 +368,110 @@ ls ~/synced_backup        # new_file.txt appears within a minute
 tail ~/backup.log         # the rsync output of each run
 crontab -e                # delete the line from step 5 when you are done</code></pre>
 <p>Only the changed files are sent each time, so later runs are almost instant. For a real backup, change the folders, use a real server instead of <code>127.0.0.1</code>, and run every hour or every night (<code>0 2 * * *</code>).</p>
+
+<h2 id="tutorial2">Tutorial 2: an incremental backup with a systemd timer</h2>
+<p>A more complete setup, adapted from a Learn Linux TV video. It copies a folder to a backup drive every night, <strong>keeps the old version of every file that changes or is deleted</strong>, refuses to run if the drive is not mounted, and raises an alert if a backup does not happen. Tutorial 1 used cron, this one uses a systemd timer.</p>
+<p>Afterwards the backup drive looks like this:</p>
+<pre><code>/mnt/backup/
+├── current/                 the latest copy of your files
+├── previous/
+│   ├── 2026-12-20/          versions replaced or deleted on that day
+│   └── 2026-12-21/
+└── logs/                    backup.log and backup_error.log</code></pre>
+<h3>1. Install rsync and mount the backup drive</h3>
+<p>The destination must be a separate disk or share, mounted at <code>/mnt/backup</code>. For an NFS share, install <code>nfs-common</code> too.</p>
+<pre><code>sudo apt install rsync nfs-common -y
+sudo mkdir -p /mnt/backup
+sudo mount &lt;ip&gt;:/&lt;share&gt; /mnt/backup     # NFS share
+# or a local drive: sudo mount /dev/sdb1 /mnt/backup
+mountpoint /mnt/backup                   # prints "is a mountpoint"
+mkdir ~/my_files &amp;&amp; touch ~/my_files/one.txt ~/my_files/two.txt</code></pre>
+<h3>2. Write the script</h3>
+<p>Save it as <code>backup.sh</code> (the next step moves it into place).</p>
+<pre><code>#!/bin/bash
+
+BACKUP_SOURCE="/home/&lt;user&gt;/my_files"
+BACKUP_MOUNT="/mnt/backup"
+BACKUP_DEST="$BACKUP_MOUNT/current"
+CURRENT_DATE=$(date +%Y-%m-%d)
+LOG_PATH="$BACKUP_MOUNT/logs"
+PREVIOUS_FILES="$BACKUP_MOUNT/previous/$CURRENT_DATE"
+HEALTHCHECK_URL="https://hc-ping.com/your-uuid-here"
+
+# Safety check: stop if the backup drive is not mounted
+if ! mountpoint -q "$BACKUP_MOUNT"; then
+    exit 1
+fi
+
+# Create the folders for logs and old versions
+mkdir -p "$LOG_PATH" "$PREVIOUS_FILES"
+
+# Run rsync: normal output and errors go to separate logs
+rsync -av --delete --backup --backup-dir="$PREVIOUS_FILES" \
+    "$BACKUP_SOURCE" "$BACKUP_DEST" \
+    &gt; "$LOG_PATH/backup.log" \
+    2&gt; "$LOG_PATH/backup_error.log"
+
+# Only if rsync succeeded, tell healthchecks.io
+if [ $? -eq 0 ]; then
+    curl -fsS -m 10 --retry 5 "$HEALTHCHECK_URL" &gt; /dev/null
+fi</code></pre>
+<p><strong>Why each part is there:</strong></p>
+<ul>
+<li><code>mountpoint -q</code> is the safety check. If the drive is not mounted, <code>/mnt/backup</code> is just an empty folder on your system disk, and rsync would silently fill it. Exiting with code 1 avoids that, and also skips the healthcheck ping.</li>
+<li><code>--backup --backup-dir=...</code> moves any file that rsync would overwrite <em>or delete</em> into that day's folder under <code>previous/</code>.</li>
+<li><code>&gt; backup.log 2&gt; backup_error.log</code> sends normal output and errors to two files, so errors are easy to find.</li>
+<li>Because <code>BACKUP_SOURCE</code> has no trailing slash, the files land in <code>current/my_files/</code>. Add a <code>/</code> to copy the contents straight into <code>current/</code>.</li>
+<li>The healthcheck ping is sent only when rsync exits with 0. If no ping arrives, healthchecks.io emails you (step 6).</li>
+</ul>
+
+<h3>3. Test with a dry run</h3>
+<p><code>-n</code> lists what would be copied without copying anything. Then run the script once and look at the result.</p>
+<pre><code>rsync -avn --delete ~/my_files /mnt/backup/current
+bash backup.sh
+ls /mnt/backup/current /mnt/backup/logs
+echo "change" &gt;&gt; ~/my_files/one.txt; rm ~/my_files/two.txt
+bash backup.sh
+ls -R /mnt/backup/previous               # the old one.txt and two.txt are here</code></pre>
+<h3>4. Move the script somewhere safe</h3>
+<p>The timer runs it as root, so only root should be able to edit it.</p>
+<pre><code>sudo mv backup.sh /usr/local/bin/backup.sh
+sudo chown root:root /usr/local/bin/backup.sh
+sudo chmod 700 /usr/local/bin/backup.sh</code></pre>
+<h3>5. Create the service and the timer</h3>
+<p>The <em>service</em> says what to run. The <em>timer</em> says when. <code>Type=oneshot</code> means "run once and exit". <code>OnCalendar=midnight</code> is every day at 00:00, and <code>Persistent=true</code> runs a missed backup at the next boot if the computer was off.</p>
+<p><code>/etc/systemd/system/backup.service</code></p>
+<pre><code>[Unit]
+Description=Run a daily backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/backup.sh</code></pre>
+<p><code>/etc/systemd/system/backup.timer</code></p>
+<pre><code>[Unit]
+Description=Run daily backup timer
+
+[Timer]
+OnCalendar=midnight
+Persistent=true
+
+[Install]
+WantedBy=timers.target</code></pre>
+<p>Only the timer is enabled. It starts the service by itself, because they share the name <code>backup</code>.</p>
+<pre><code>sudo systemctl daemon-reload
+sudo systemctl enable --now backup.timer
+systemctl list-timers --all | grep backup    # shows the next run
+sudo systemctl start backup.service          # run it now to test
+journalctl -u backup.service                 # see how the last run went</code></pre>
+<h3>6. Get an alert when a backup is missed</h3>
+<ol>
+<li>Create a free account at <strong>healthchecks.io</strong> and add a check with a period of 1 day and a grace time of a few hours.</li>
+<li>Copy its ping URL into <code>HEALTHCHECK_URL</code> in <code>/usr/local/bin/backup.sh</code> (<code>sudo nano</code> to edit it).</li>
+<li>Test the failure path: <code>sudo umount /mnt/backup</code>, then <code>sudo systemctl start backup.service</code>. The script exits with 1, no ping is sent, and healthchecks.io emails you when the grace time ends. Mount the drive again afterwards.</li>
+</ol>
+<p>The key idea is that the alert fires when the ping <em>stops</em>. That catches failures the script cannot report itself, such as a powered-off computer.</p>
 
 <p>Need more detail on a command? Run <code>man &lt;command&gt;</code>.</p>
 </main>
