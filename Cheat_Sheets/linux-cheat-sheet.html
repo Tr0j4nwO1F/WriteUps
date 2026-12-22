@@ -78,6 +78,7 @@ pre.term code { color:inherit; }
     <a href="#decode">Decoding</a>
     <a href="#remote">SSH and Netcat</a>
     <a href="#crypto">Decryption</a>
+    <a href="#solaris">Solaris vs Linux</a>
     <a href="#tutorial">Tutorial 1: SSH and cron</a>
     <a href="#tutorial2">Tutorial 2: systemd timer</a>
     <a href="#tutorial3">Tutorial 3: LXC containers</a>
@@ -677,6 +678,60 @@ iface eth0 inet static
 <div><dt><code>openssl enc -d -aes-256-cbc -in encrypted.txt -out decrypted.txt</code></dt><dd>Decrypt a file; it asks for the password. Settings must match those used to encrypt.</dd></div>
 <div><dt><code>openssl enc -d -aes-256-cbc -a -in encrypted.txt -out decrypted.txt</code></dt><dd>Use <code>-a</code> if the input is Base64 text.</dd></div>
 <div><dt><code>openssl enc -d -aes-256-cbc -in encrypted.txt -out decrypted.txt -pass pass:&lt;password&gt;</code></dt><dd>Give the password in the command. It may be saved in your shell history.</dd></div>
+</dl>
+
+<h2 id="solaris">Solaris vs Linux</h2>
+<p><strong>Solaris</strong> is a Unix operating system, originally from Sun Microsystems and now owned by Oracle, built for stability, scalability and high-end hardware. It is proprietary (closed-source), unlike most Linux distributions, and shows up most in banking, finance, government and large data centers, where mission-critical reliability matters more than openness or cost. Knowing its differences from Linux matters mainly if you ever land on a Solaris box during an assessment or admin task: the commands you reach for out of habit often don't exist there.</p>
+
+<h3>Key differences at a glance</h3>
+<table>
+<tr><th>Area</th><th>Linux (typical distro)</th><th>Solaris</th></tr>
+<tr><td>Source</td><td>Open source</td><td>Proprietary (Oracle)</td></tr>
+<tr><td>Filesystem</td><td>Often ext4; ZFS available</td><td>ZFS is standard</td></tr>
+<tr><td>Service management</td><td>systemd</td><td>SMF (Service Management Facility)</td></tr>
+<tr><td>Package manager</td><td>APT, dnf/yum, pacman, &hellip;</td><td>IPS (<code>pkg</code>), or legacy <code>pkgadd</code></td></tr>
+<tr><td>Privilege model</td><td><code>sudo</code></td><td>RBAC (granular roles); <code>sudo</code> only since Solaris 11</td></tr>
+</table>
+<p>The differences mostly fall into six buckets: filesystem, process management, package management, kernel/hardware support, system monitoring, and security.</p>
+
+<h3>Directory layout</h3>
+<p>Mostly familiar from Linux, with a couple of Solaris-specific additions.</p>
+<table>
+<tr><th>Directory</th><th>Contents</th></tr>
+<tr><td><code>/</code></td><td>Root: every other directory hangs off this one.</td></tr>
+<tr><td><code>/bin</code></td><td>Essential binaries needed to boot and run the base system.</td></tr>
+<tr><td><code>/boot</code></td><td>Boot loader and kernel images.</td></tr>
+<tr><td><code>/dev</code></td><td>Device files for attached hardware.</td></tr>
+<tr><td><code>/etc</code></td><td>System configuration: startup scripts, authentication data.</td></tr>
+<tr><td><code>/home</code></td><td>Users' home directories.</td></tr>
+<tr><td><code>/kernel</code></td><td><strong>Solaris-specific:</strong> kernel modules and related files (on Linux these live under <code>/lib/modules</code> instead).</td></tr>
+<tr><td><code>/lib</code></td><td>Libraries needed by <code>/bin</code> and <code>/sbin</code>.</td></tr>
+<tr><td><code>/lost+found</code></td><td>Where the filesystem checker puts recovered files.</td></tr>
+<tr><td><code>/mnt</code></td><td>A conventional place to mount filesystems temporarily.</td></tr>
+<tr><td><code>/opt</code></td><td>Optional, manually installed software packages.</td></tr>
+<tr><td><code>/proc</code></td><td>A live view of running processes and kernel state, as files.</td></tr>
+<tr><td><code>/sbin</code></td><td>Binaries for system administration.</td></tr>
+<tr><td><code>/tmp</code></td><td>Temporary files, usually cleared on reboot.</td></tr>
+<tr><td><code>/usr</code></td><td>Read-only, shared data and programs: docs, libraries, executables.</td></tr>
+<tr><td><code>/var</code></td><td>Data that changes often: logs, mail spools, print spools.</td></tr>
+</table>
+
+<h3>The same task, two operating systems</h3>
+<dl>
+<div><dt><code>uname -a</code></dt><dd><strong>Linux:</strong> kernel name, hostname, kernel version, architecture, OS name &mdash; one compact line.</dd></div>
+<div><dt><code>showrev -a</code></dt><dd><strong>Solaris equivalent:</strong> a more detailed report, including patch level and hardware provider, that <code>uname</code> alone doesn't give you.</dd></div>
+<div><dt><code>sudo apt-get install apache2</code></dt><dd><strong>Linux (Debian-based):</strong> install a package with APT.</dd></div>
+<div><dt><code>pkgadd -d SUNWapchr</code></dt><dd><strong>Solaris:</strong> install a package with the legacy Solaris Package Manager, no <code>sudo</code> needed. Solaris traditionally used RBAC instead of <code>sudo</code> for privilege assignment; <code>sudo</code> itself only arrived in Solaris 11. Modern Solaris more often uses <code>pkg install &lt;name&gt;</code> (the IPS package manager).</dd></div>
+<div><dt><code>chmod 700 &lt;file&gt;</code></dt><dd>Identical on both: permissions work the same way.</dd></div>
+<div><dt><code>find / -perm 4000</code></dt><dd><strong>Linux:</strong> find files with permission mode exactly <code>4000</code> (the SUID bit, with every other bit zero &mdash; an exact match, easy to miss real SUID files that also have other bits set). <code>find / -perm -4000</code> (with the leading <code>-</code>) is the version that actually matches <em>any</em> file with the SUID bit set, whatever else its permissions are &mdash; the one worth using on Linux too.</dd></div>
+<div><dt><code>find / -perm -4000</code></dt><dd><strong>Solaris:</strong> the same SUID search. The leading <code>-</code> here is not optional the way it can be skipped (incorrectly) on Linux &mdash; Solaris's <code>find</code> expects it for a "these bits or more" match.</dd></div>
+<div><dt><code>share -F nfs -o rw /export/home</code></dt><dd><strong>Solaris:</strong> share a directory over NFS with read/write access. The Linux equivalent is adding a line to <code>/etc/exports</code> and running <code>exportfs -ra</code> (see "SSH, NFS and VPN" above).</dd></div>
+<div><dt><code>cat /etc/dfs/dfstab</code></dt><dd><strong>Solaris:</strong> where NFS share definitions persist across reboots &mdash; Solaris's equivalent of Linux's <code>/etc/exports</code>.</dd></div>
+<div><dt><code>mount -F nfs &lt;ip&gt;:/nfs_share /mnt/local</code></dt><dd><strong>Solaris:</strong> mount a remote NFS share. The <code>-F nfs</code> flag names the filesystem type; Linux's <code>mount</code> infers it automatically or takes <code>-t nfs</code>.</dd></div>
+<div><dt><code>sudo lsof -c apache2</code></dt><dd><strong>Linux:</strong> list every file (including sockets) a process has open, by command name.</dd></div>
+<div><dt><code>pfiles `pgrep httpd`</code></dt><dd><strong>Solaris equivalent</strong> of <code>lsof</code> for one process: similar output, found by PID instead of by name.</dd></div>
+<div><dt><code>sudo strace -p `pgrep apache2`</code></dt><dd><strong>Linux:</strong> trace the system calls a running process makes (see "Networking & Process Inspection" above).</dd></div>
+<div><dt><code>truss ls</code></dt><dd><strong>Solaris equivalent</strong> of <code>strace</code>. Two differences worth knowing: <code>truss</code> can also trace signals sent to a process, and it can follow child processes automatically &mdash; <code>strace</code> only traces the process named on the command line unless told otherwise (<code>-f</code>).</dd></div>
 </dl>
 
 <h2 id="tutorial">Tutorial 1: an automatic backup with SSH and cron (6 steps)</h2>
