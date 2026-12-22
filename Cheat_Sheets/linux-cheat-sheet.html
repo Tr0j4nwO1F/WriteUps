@@ -68,6 +68,7 @@ pre.term code { color:inherit; }
     <a href="#netconfig">Network configuration</a>
     <a href="#network">Network and processes</a>
     <a href="#netservices">SSH, NFS and VPN</a>
+    <a href="#seccheck">Security hardening checklist</a>
     <a href="#hardening">Access control and hardening</a>
     <a href="#remotedesktop">Remote desktop: X11 and VNC</a>
     <a href="#webservers">Web servers and transfers</a>
@@ -334,6 +335,51 @@ iface eth0 inet static
 
 </dl>
 
+<h2 id="seccheck">Linux security: a hardening checklist</h2>
+<p>Every system carries some risk, but an internet-facing web server with several applications is a far bigger target than an internal box with no exposed services &mdash; harden in proportion to what is actually exposed. None of this is a one-time task: "secure" is a process, not a state a system reaches and stays in.</p>
+<p><strong>Typical situations this applies to:</strong> preparing a server before it goes live on the internet; hardening a CTF or HTB box as practice, then comparing what you did against a checklist; locking down a shared machine with several untrusted users; responding to an incident by closing the holes an attacker could have used next; or a routine audit of a server nobody has touched for months.</p>
+
+<h3>Updates and exposure</h3>
+<dl>
+<div><dt><code>sudo apt update && sudo apt dist-upgrade -y</code></dt><dd>Keep the OS and packages current. Most real-world compromises exploit a known, already-patched bug &mdash; this one command closes more holes than any other single step. <strong>Use case:</strong> the first thing to run on any server you are handed, before touching anything else.</dd></div>
+<div><dt><code>sudo ufw status verbose</code><code>sudo iptables -L -n</code></dt><dd>A host-level firewall is a second layer even behind a network firewall. <strong>Use case:</strong> a server that must stay reachable on one port (say, 443) from anywhere, but should refuse everything else even if a network ACL is ever misconfigured.</dd></div>
+<div><dt><code>systemctl list-units --type=service --state=running</code></dt><dd>Review what is actually running, and disable anything not needed. <strong>Use case:</strong> a default OS image often ships with services (print spoolers, unused daemons) nobody asked for, each one more code that could have a bug.</dd></div>
+</dl>
+
+<h3>SSH and access control</h3>
+<dl>
+<div><dt><code>PermitRootLogin no</code><code>PasswordAuthentication no</code> in <code>/etc/ssh/sshd_config</code></dt><dd>Stop root logging in directly over SSH, and require a key instead of a password (which can be brute-forced). <strong>Use case:</strong> any server reachable from the internet; SSH brute-force attempts against port 22 are constant background noise on the open web.</dd></div>
+<div><dt><code>visudo</code>, e.g. <code>deploy ALL=(root) /usr/bin/systemctl restart app</code></dt><dd><strong>Least privilege:</strong> if a user only ever needs to run one command as root, grant exactly that command in <code>sudoers</code> rather than full <code>sudo</code> rights. <strong>Use case:</strong> a deployment account that restarts one service, with no business reading <code>/etc/shadow</code> or anyone else's files.</dd></div>
+<div><dt><code>sudo apt install fail2ban -y</code></dt><dd>Count failed login attempts per host and automatically ban (usually firewall-block) an IP once it crosses a threshold. <strong>Use case:</strong> any service with password or key-based login exposed to the internet, to blunt automated brute-force scans without you watching the logs yourself.</dd></div>
+</dl>
+
+<h3>Periodic auditing</h3>
+<p>Things that quietly become privilege-escalation paths if nobody checks:</p>
+<dl>
+<div><dt><code>uname -r</code><code>apt list --upgradable | grep linux-image</code></dt><dd>An out-of-date <strong>kernel</strong>. Some kernel versions need a manual update/reboot that a routine <code>apt upgrade</code> does not force. <strong>Use case:</strong> a long-lived server that has never been rebooted &mdash; check whether it is still running last year's kernel.</dd></div>
+<div><dt><code>find / -perm -4000 -type f 2&gt;/dev/null</code></dt><dd>List SUID binaries. <strong>Disable any that are not needed</strong> (<code>chmod -s</code>): every one is a potential path to root if it has a bug. <strong>Use case:</strong> after installing new software, or during a periodic review, to catch a package that quietly added a SUID binary you did not expect.</dd></div>
+<div><dt><code>find / -xdev -type f -perm -0002 2&gt;/dev/null</code></dt><dd>World-writable files. Any user (or a compromised low-privilege account) could edit these. <strong>Use case:</strong> a script run by root that writes to a world-writable path is a classic escalation route.</dd></div>
+<div><dt><code>cat /etc/crontab</code><code>ls -la /etc/cron.*/</code></dt><dd>Misconfigured cron jobs: a root cron job that runs a script a lower-privileged user can edit is an easy escalation. <strong>Use case:</strong> reviewing a server you inherited from someone else, where old scheduled jobs are the most likely thing nobody remembers.</dd></div>
+<div><dt><code>sudo lynis audit system</code></dt><dd><strong>Lynis</strong> runs a broad automated audit and scores the system, flagging most of the above and more in one pass. <strong>Use case:</strong> a quick first look at an unfamiliar or long-neglected machine, before diving into any one area by hand.</dd></div>
+<div><dt><code>sudo chkrootkit</code><code>sudo rkhunter --check</code></dt><dd>Scan for signs of an existing rootkit or known malware. <strong>Use case:</strong> after noticing something odd (a strange process, unexpected outbound traffic) and wanting a second opinion before assuming the worst, or as a routine check on an internet-facing box.</dd></div>
+<div><dt><code>sudo apt install snort -y</code></dt><dd><strong>Snort</strong> is a network intrusion detection system: it watches live traffic for known attack patterns. <strong>Use case:</strong> a server exposed to the internet where you want to be alerted to a scan or exploit attempt, not just discover it after the fact.</dd></div>
+</dl>
+
+<h3>Access control modules</h3>
+<p><strong>SELinux</strong> and <strong>AppArmor</strong> add mandatory access control on top of ordinary file permissions, labeling processes and objects and enforcing policy at the kernel level &mdash; see the Access control and hardening section below for the commands and labs. <strong>Use case:</strong> a multi-tenant server or one running a network-facing service, where you want a compromised process confined even if it finds a bug nothing else caught.</p>
+
+<h3>Checklist: smaller settings worth confirming</h3>
+<ul>
+<li>Remove or disable services and software nobody uses.</li>
+<li>Remove services that authenticate in the clear (plain Telnet, FTP) in favour of encrypted equivalents (SSH, SFTP).</li>
+<li>Confirm NTP is enabled and syslog is running &mdash; accurate timestamps and logs matter most exactly when you need to investigate something.</li>
+<li>Give each person their own account; never share logins, so actions can be attributed.</li>
+<li>Enforce strong passwords, and set password aging with <code>chage</code> so old passwords eventually expire.</li>
+<li>Lock an account after repeated failed logins (<code>pam_tally2</code> / <code>faillock</code>), on top of fail2ban's network-level ban.</li>
+<li>Disable SUID/SGID bits on anything that does not need them (see the audit command above).</li>
+</ul>
+<p>This list is not exhaustive &mdash; how well a system is hardened tracks how well the administrator actually understands it, more than how many boxes on a list got ticked.</p>
+
 <h2 id="hardening">Access control and hardening</h2>
 <p>Several layers decide who, and what, can touch a file or reach a service.</p>
 <table>
@@ -372,7 +418,10 @@ iface eth0 inet static
 <div><dt><code>sshd: 192.168.1.100</code> in <code>/etc/hosts.deny</code></dt><dd>Block that specific IP from <code>sshd</code>.</dd></div>
 <div><dt><code>sshd: 192.168.1.0/255.255.255.0</code> in <code>/etc/hosts.allow</code></dt><dd>Allow a whole subnet.</dd></div>
 <div><dt><code>sshd: 192.168.1.</code> in <code>/etc/hosts.allow</code> + <code>sshd: ALL</code> in <code>/etc/hosts.deny</code></dt><dd>Allow one subnet by wildcard, then deny everyone else.</dd></div>
+<div><dt><code>telnetd: .example.local</code></dt><dd>Match by domain instead of IP: the leading <code>.</code> means "any host in this domain", resolved by reverse DNS.</dd></div>
+<div><dt><code>ALL: .example.com</code> in <code>/etc/hosts.deny</code></dt><dd>Block every service for every host in a domain in one line, using <code>ALL</code> for the service field.</dd></div>
 </dl>
+<p><strong>Order matters:</strong> the first rule that matches the service and host wins, so a narrow exception must come before a broad block that would otherwise catch it first. TCP Wrappers also only gate whether a <em>service</em> accepts a connection &mdash; they say nothing about which <em>ports</em> are reachable, so they complement a firewall rather than replace one.</p>
 
 <h2 id="netservices">Network services: SSH, NFS and VPN</h2>
 <dl>
