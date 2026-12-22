@@ -66,6 +66,7 @@ pre.term code { color:inherit; }
     <a href="#containers">Containers (Docker and LXC)</a>
     <a href="#services">Services and cron</a>
     <a href="#netconfig">Network configuration</a>
+    <a href="#iptables">Firewall: iptables</a>
     <a href="#network">Network and processes</a>
     <a href="#netservices">SSH, NFS and VPN</a>
     <a href="#seccheck">Security hardening checklist</a>
@@ -83,6 +84,7 @@ pre.term code { color:inherit; }
     <a href="#tutorial4">Tutorial 4: SELinux, AppArmor, TCP Wrappers</a>
     <a href="#tutorial5">Tutorial 5: a VNC desktop over SSH</a>
     <a href="#tutorial6">Tutorial 6: a real case, remote GUI access</a>
+    <a href="#tutorial7">Tutorial 7: iptables lab (10 tasks)</a>
   </nav>
 </header>
 
@@ -311,6 +313,69 @@ iface eth0 inet static
     netmask 255.255.255.0
     gateway 192.168.1.1
     dns-nameservers 8.8.8.8 8.8.4.4</code></pre>
+
+<h2 id="iptables">Firewall: iptables</h2>
+<p>Linux filters packets in the kernel itself, through a framework called <strong>Netfilter</strong>; <code>iptables</code> is the classic command-line tool for writing rules into it.</p>
+<table>
+<tr><th>Tool</th><th>Role</th></tr>
+<tr><td><strong>Netfilter</strong></td><td>The kernel framework with hooks to intercept and modify packets. Everything below configures this.</td></tr>
+<tr><td><strong>iptables</strong></td><td>The standard CLI for Netfilter rules, organized into tables and chains.</td></tr>
+<tr><td><strong>nftables</strong></td><td>The modern replacement for iptables: better performance, newer syntax.</td></tr>
+<tr><td><strong>UFW</strong></td><td>"Uncomplicated Firewall": a friendlier wrapper built on iptables.</td></tr>
+<tr><td><strong>FirewallD</strong></td><td>A dynamic manager with the idea of network "zones" and named services.</td></tr>
+</table>
+
+<h3>Tables and chains</h3>
+<p>Rules live in a <strong>table</strong> (by purpose) and a <strong>chain</strong> within it (by which packets pass through). The default table is <code>filter</code>, used automatically if <code>-t</code> is left out.</p>
+<table>
+<tr><th>Table</th><th>Purpose</th><th>Built-in chains</th></tr>
+<tr><td><strong>filter</strong></td><td>The default: allow or block packets by IP, port, protocol.</td><td><code>INPUT</code>, <code>OUTPUT</code>, <code>FORWARD</code></td></tr>
+<tr><td><strong>nat</strong></td><td>Rewrite source or destination addresses (NAT).</td><td><code>PREROUTING</code>, <code>POSTROUTING</code></td></tr>
+<tr><td><strong>mangle</strong></td><td>Alter packet header fields (TTL, TOS, Netfilter marks).</td><td><code>PREROUTING</code>, <code>INPUT</code>, <code>FORWARD</code>, <code>OUTPUT</code>, <code>POSTROUTING</code></td></tr>
+<tr><td><strong>raw</strong></td><td>Special-case packets that should skip connection tracking.</td><td><code>PREROUTING</code>, <code>OUTPUT</code></td></tr>
+</table>
+<p><code>INPUT</code> matches traffic arriving for this host, <code>OUTPUT</code> traffic leaving it, and <code>FORWARD</code> traffic passing through it to somewhere else (a router or gateway).</p>
+
+<h3>Targets (-j)</h3>
+<table>
+<tr><th>Target</th><th>What happens to a matched packet</th></tr>
+<tr><td><code>ACCEPT</code></td><td>Let it through.</td></tr>
+<tr><td><code>DROP</code></td><td>Silently discard it &mdash; the sender gets no response at all.</td></tr>
+<tr><td><code>REJECT</code></td><td>Discard it, but send back an error (e.g. "connection refused").</td></tr>
+<tr><td><code>LOG</code></td><td>Record it to the system log, then keep evaluating later rules.</td></tr>
+<tr><td><code>SNAT</code></td><td>Rewrite the source address (outbound private-to-public NAT).</td></tr>
+<tr><td><code>DNAT</code></td><td>Rewrite the destination address (port forwarding).</td></tr>
+<tr><td><code>MASQUERADE</code></td><td>Like <code>SNAT</code>, but for an interface whose IP can change (e.g. DHCP).</td></tr>
+<tr><td><code>REDIRECT</code></td><td>Send the packet to a different local port.</td></tr>
+<tr><td><code>MARK</code></td><td>Tag the packet for later, more advanced routing decisions.</td></tr>
+</table>
+
+<h3>Managing rules</h3>
+<dl>
+<div><dt><code>-t &lt;table&gt;</code></dt><dd>Choose a table; omit it to use <code>filter</code>.</dd></div>
+<div><dt><code>-A &lt;chain&gt;</code></dt><dd><strong>Append</strong> a rule to the end of a chain.</dd></div>
+<div><dt><code>-I &lt;chain&gt; [num]</code></dt><dd><strong>Insert</strong> a rule at the top (or at a specific position). Needed when a later, broader rule would otherwise match first.</dd></div>
+<div><dt><code>-D &lt;chain&gt; &lt;rule&gt;</code><code>-D &lt;chain&gt; &lt;num&gt;</code></dt><dd><strong>Delete</strong> a rule, either by repeating its exact definition or by its line number.</dd></div>
+<div><dt><code>-R &lt;chain&gt; &lt;num&gt; &lt;new rule&gt;</code></dt><dd><strong>Replace</strong> the rule at a given position in one step.</dd></div>
+<div><dt><code>-F [chain]</code></dt><dd><strong>Flush</strong> (delete) every rule in one chain, or the whole table if no chain is named.</dd></div>
+<div><dt><code>-P &lt;chain&gt; &lt;target&gt;</code></dt><dd>Set a built-in chain's <strong>default policy</strong> (what happens when nothing else matches).</dd></div>
+<div><dt><code>-N &lt;name&gt;</code></dt><dd>Create a new, user-defined chain.</dd></div>
+<div><dt><code>-L -v -n --line-numbers</code></dt><dd><strong>List</strong> rules. <code>-v</code> adds packet/byte counters, <code>-n</code> shows numeric IPs/ports (faster, no DNS lookups), <code>--line-numbers</code> shows each rule's index for <code>-D</code>/<code>-R</code>.</dd></div>
+</dl>
+
+<h3>Common matches</h3>
+<dl>
+<div><dt><code>-p tcp</code><code>-p udp</code><code>-p icmp</code></dt><dd>Match a protocol.</dd></div>
+<div><dt><code>-s &lt;ip&gt;</code><code>-d &lt;ip&gt;</code></dt><dd>Match a source or destination address or subnet (e.g. <code>10.10.14.0/24</code>).</dd></div>
+<div><dt><code>--sport &lt;port&gt;</code><code>--dport &lt;port&gt;</code></dt><dd>Match a source or destination port. Needs <code>-p tcp</code> or <code>-p udp</code> first.</dd></div>
+<div><dt><code>-m state --state NEW,ESTABLISHED,RELATED</code></dt><dd>Match by connection state, the classic module.</dd></div>
+<div><dt><code>-m conntrack --ctstate ESTABLISHED,RELATED</code></dt><dd>The more modern connection-tracking equivalent of <code>-m state</code>.</dd></div>
+<div><dt><code>-m multiport --dports 80,443</code></dt><dd>Match several ports, or port ranges, in one rule.</dd></div>
+<div><dt><code>-m iprange --src-range 192.168.1.1-192.168.1.50</code></dt><dd>Match an IP range that isn't a clean CIDR subnet.</dd></div>
+<div><dt><code>-m limit --limit 5/min</code></dt><dd>Only match up to a rate &mdash; useful for throttling floods (a lightweight DoS mitigation) or limiting how often a <code>LOG</code> rule fires.</dd></div>
+<div><dt><code>-m string --string "&lt;text&gt;" --algo bm</code></dt><dd>Match packets whose payload contains a given string.</dd></div>
+<div><dt><code>-m mac --mac-source &lt;mac&gt;</code></dt><dd>Match by the sender's MAC address (only meaningful on a local network segment).</dd></div>
+</dl>
 
 <h2 id="network">Network and processes</h2>
 <dl>
@@ -1009,6 +1074,51 @@ unset DBUS_SESSION_BUS_ADDRESS
 <pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">ps</span> aux <span class="op">|</span> <span class="c">grep</span> <span class="str">"ssh -L"</span>
 <span class="ps">└──╼ <b>$</b> </span><span class="c">kill</span> <span class="ph">&lt;PID&gt;</span></code></pre>
 <p><strong>Why this order mattered:</strong> starting with <code>ssh -X</code> cost nothing to try and would have been enough for a simpler installer; moving to VNC only once that proved insufficient avoided opening a full desktop session, a password and a port for a job that might not have needed one. Tunneling VNC through SSH rather than exposing port 5901 kept the weaker VNC authentication off the open internet entirely.</p>
+
+<h2 id="tutorial7">Tutorial 7: an iptables lab, 10 tasks</h2>
+<p>Ten small, self-contained exercises that cover the core of <code>iptables</code>: blocking and allowing by port, by source IP, and by protocol; custom chains; deleting rules; and listing them clearly. Each builds on the filter table's default chains.</p>
+
+<h3>1. Start a web server on 8080, then block it</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">python3</span> <span class="o">-m</span> http.server 8080 
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> INPUT <span class="o">-p</span> tcp <span class="o">--dport</span> 8080 <span class="o">-j</span> DROP
+<span class="ps">└──╼ <b>$</b> </span><span class="c">curl</span> <span class="p">http://127.0.0.1:8080</span>          <span class="cm"># hangs: DROP gives no response at all</span></code></pre>
+
+<h3>2. Allow that traffic again</h3>
+<p>Either remove the <code>DROP</code> rule and append an <code>ACCEPT</code> one, or replace it directly by line number.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-D</span> INPUT <span class="o">-p</span> tcp <span class="o">--dport</span> 8080 <span class="o">-j</span> DROP
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> INPUT <span class="o">-p</span> tcp <span class="o">--dport</span> 8080 <span class="o">-j</span> ACCEPT</code></pre>
+<p>Or, in one step, if it is rule 1:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-R</span> INPUT 1 <span class="o">-p</span> tcp <span class="o">--dport</span> 8080 <span class="o">-j</span> ACCEPT</code></pre>
+
+<h3>3. Block traffic from one IP address</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> INPUT <span class="o">-s</span> <span class="ph">&lt;ip-address&gt;</span> <span class="o">-j</span> DROP</code></pre>
+
+<h3>4. Allow traffic from one IP address</h3>
+<p>If a broader <code>DROP</code> rule already exists further up the chain, insert this one above it with <code>-I</code> so it is evaluated first; otherwise <code>-A</code> is enough.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-I</span> INPUT 1 <span class="o">-s</span> <span class="ph">&lt;ip-address&gt;</span> <span class="o">-j</span> ACCEPT</code></pre>
+
+<h3>5. Block traffic by protocol</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> INPUT <span class="o">-p</span> icmp <span class="o">-j</span> DROP      <span class="cm"># e.g. stop the host responding to ping</span></code></pre>
+
+<h3>6. Allow traffic by protocol</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> INPUT <span class="o">-p</span> udp <span class="o">-j</span> ACCEPT</code></pre>
+
+<h3>7. Create a new chain</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-N</span> CUSTOM_CHAIN</code></pre>
+
+<h3>8. Send matching traffic into that chain</h3>
+<p>A custom chain only runs if something jumps into it from a built-in one.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> INPUT <span class="o">-p</span> tcp <span class="o">--dport</span> 80 <span class="o">-j</span> CUSTOM_CHAIN
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> CUSTOM_CHAIN <span class="o">-j</span> LOG <span class="o">--log-prefix</span> <span class="str">"web-hit: "</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-A</span> CUSTOM_CHAIN <span class="o">-j</span> ACCEPT</code></pre>
+
+<h3>9. Delete a rule</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-D</span> INPUT <span class="o">-p</span> tcp <span class="o">--dport</span> 8080 <span class="o">-j</span> ACCEPT     <span class="cm"># by its exact definition</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-D</span> INPUT 1                                 <span class="cm"># or by line number</span></code></pre>
+
+<h3>10. List the current rules clearly</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">iptables</span> <span class="o">-L</span> <span class="o">-v</span> <span class="o">-n</span> <span class="o">--line-numbers</span></code></pre>
+<p><code>-v</code> shows packet and byte counters per rule (useful for spotting which rule is actually firing), <code>-n</code> keeps it fast by skipping reverse-DNS lookups, and <code>--line-numbers</code> gives the index each rule needs for <code>-D</code> or <code>-R</code>.</p>
 
 <p>Need more detail on a command? Run <code>man &lt;command&gt;</code>.</p>
 </main>
