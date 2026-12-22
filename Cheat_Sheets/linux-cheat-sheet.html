@@ -63,9 +63,13 @@ pre.term code { color:inherit; }
     <a href="#logs">Logs</a>
     <a href="#bruteforce">SSH brute force</a>
     <a href="#packages">Packages</a>
+    <a href="#containers">Containers (Docker and LXC)</a>
     <a href="#services">Services and cron</a>
+    <a href="#netconfig">Network configuration</a>
     <a href="#network">Network and processes</a>
     <a href="#netservices">SSH, NFS and VPN</a>
+    <a href="#hardening">Access control and hardening</a>
+    <a href="#remotedesktop">Remote desktop: X11 and VNC</a>
     <a href="#webservers">Web servers and transfers</a>
     <a href="#disks">File systems and disks</a>
     <a href="#backup">Backups (rsync)</a>
@@ -74,6 +78,10 @@ pre.term code { color:inherit; }
     <a href="#crypto">Decryption</a>
     <a href="#tutorial">Tutorial 1: SSH and cron</a>
     <a href="#tutorial2">Tutorial 2: systemd timer</a>
+    <a href="#tutorial3">Tutorial 3: LXC containers</a>
+    <a href="#tutorial4">Tutorial 4: SELinux, AppArmor, TCP Wrappers</a>
+    <a href="#tutorial5">Tutorial 5: a VNC desktop over SSH</a>
+    <a href="#tutorial6">Tutorial 6: a real case, remote GUI access</a>
   </nav>
 </header>
 
@@ -208,6 +216,65 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>sudo dpkg -i &lt;file&gt;.deb</code><code>sudo dpkg -r &lt;package&gt;</code></dt><dd><code>dpkg</code> is the low-level tool for local <code>.deb</code> files: <code>-i</code> installs, <code>-r</code> removes, <code>-l</code> lists. It does not fetch dependencies.</dd></div>
 </dl>
 
+<h2 id="containers">Containers: Docker and LXC</h2>
+<p>A <strong>container</strong> packages an application with everything it needs to run (libraries, configuration) into one isolated unit. Unlike a <strong>virtual machine</strong>, which emulates a whole separate operating system, containers share the host's Linux kernel — which is what makes them fast, light and quick to start.</p>
+<dl>
+<div><dt>Namespaces</dt><dd>The kernel feature that gives each container its own view of processes, network interfaces and the filesystem, so it cannot see the host's or another container's.</dd></div>
+<div><dt>cgroups</dt><dd>("Control groups") the kernel feature that limits how much CPU, memory and other resources a container can use.</dd></div>
+</dl>
+<div class="warn" style="background:var(--code);border-left:4px solid var(--accent);padding:8px 12px;margin:10px 0;"><strong>Security note:</strong> sharing a kernel means weaker isolation than a VM. A misconfigured container (for example one running as root with host devices or folders exposed) can let an attacker escape it and reach the host.</div>
+
+<h3>Docker vs LXC at a glance</h3>
+<table>
+<tr><th>Feature</th><th>Docker</th><th>LXC</th></tr>
+<tr><td>Focus</td><td>A single application or microservice</td><td>A full, lightweight Linux OS environment</td></tr>
+<tr><td>Portability</td><td>High: shared easily via an image, e.g. on Docker Hub</td><td>Low: tied to how the host itself is set up</td></tr>
+<tr><td>Image setup</td><td>Automated, from a Dockerfile</td><td>Manual: build the root filesystem and packages by hand</td></tr>
+<tr><td>State</td><td>Stateless by design: changes vanish unless saved to a Volume or rebuilt into the image</td><td>Persistent by default: changes made inside stay, like a regular machine</td></tr>
+<tr><td>Security</td><td>Stronger defaults (AppArmor/SELinux, read-only layers)</td><td>Needs manual hardening and cgroup limits</td></tr>
+</table>
+
+<h3>Docker: images and containers</h3>
+<p>Docker runs <strong>images</strong> — read-only templates — as live <strong>containers</strong>. Stopping or deleting a container throws away any change made inside it: to keep data, mount a <strong>volume</strong>; to keep an app change, edit the <code>Dockerfile</code> and rebuild the image.</p>
+<dl>
+<div><dt><code>docker build -t &lt;name&gt; .</code></dt><dd>Build an image from the <code>Dockerfile</code> in the current folder (<code>.</code>), tagging it <code>&lt;name&gt;</code>.</dd></div>
+<div><dt><code>docker run -d -p &lt;host_port&gt;:&lt;container_port&gt; &lt;image&gt;</code></dt><dd>Launch a container from an image. <code>-d</code> runs it in the background, <code>-p</code> maps a port on the host to one inside the container.</dd></div>
+<div><dt><code>docker run -v &lt;host_dir&gt;:&lt;container_dir&gt; &lt;image&gt;</code></dt><dd>Mount a host folder as a volume, so files written there survive the container being removed.</dd></div>
+<div><dt><code>docker ps</code><code>docker ps -a</code></dt><dd>List running containers. <code>-a</code> also shows stopped ones.</dd></div>
+<div><dt><code>docker start &lt;container&gt;</code><code>docker stop &lt;container&gt;</code><code>docker restart &lt;container&gt;</code></dt><dd>Start, stop or restart a container by name or ID.</dd></div>
+<div><dt><code>docker logs &lt;container&gt;</code></dt><dd>Show a container's console output. Add <code>-f</code> to follow it live.</dd></div>
+<div><dt><code>docker exec -it &lt;container&gt; bash</code></dt><dd>Open a shell inside a running container. <code>-it</code> keeps it interactive.</dd></div>
+<div><dt><code>docker rm &lt;container&gt;</code><code>docker rmi &lt;image&gt;</code></dt><dd>Delete a stopped container, or delete a local image (its containers must be removed first).</dd></div>
+</dl>
+
+<h3>LXC: system containers</h3>
+<p>LXC containers behave more like lightweight virtual machines: a full, persistent Linux environment rather than one app. They are built and tied to the host, with global settings in <code>lxc-config</code> and per-container settings in <code>/var/lib/lxc/&lt;name&gt;/config</code>.</p>
+<dl>
+<div><dt><code>sudo lxc-create -n &lt;name&gt; -t ubuntu</code></dt><dd>Create a container from the Ubuntu template (<code>-t</code>).</dd></div>
+<div><dt><code>sudo lxc-ls -f</code></dt><dd>List containers with their state, autostart setting and IP address.</dd></div>
+<div><dt><code>sudo lxc-start -n &lt;name&gt;</code><code>sudo lxc-stop -n &lt;name&gt;</code></dt><dd>Start or stop a container. Add <code>-r</code> to <code>lxc-stop</code> to reboot it instead.</dd></div>
+<div><dt><code>sudo lxc-info -n &lt;name&gt;</code><code>sudo lxc-info -n &lt;name&gt; -i</code></dt><dd>Show state, PID and resource stats. <code>-i</code> also shows the IP address.</dd></div>
+<div><dt><code>sudo lxc-attach -n &lt;name&gt;</code></dt><dd>Open a root shell directly inside a running container.</dd></div>
+<div><dt><code>sudo lxc-console -n &lt;name&gt;</code></dt><dd>Attach to the container's console instead (useful if networking is broken).</dd></div>
+<div><dt><code>sudo lxc-freeze -n &lt;name&gt;</code><code>sudo lxc-unfreeze -n &lt;name&gt;</code></dt><dd>Pause and resume every process inside the container.</dd></div>
+</dl>
+
+<h3>LXC resource limits</h3>
+<p>Modern hosts (Ubuntu 22.04/24.04) use <strong>cgroup v2</strong>; older kernels use <strong>cgroup v1</strong>. Check which one with <code>stat -fc %T /sys/fs/cgroup/</code> (<code>cgroup2fs</code> means v2). Edit <code>/var/lib/lxc/&lt;name&gt;/config</code> for permanent limits, then restart the container.</p>
+<pre><code># cgroup v2 (default on modern Ubuntu)
+lxc.cgroup2.cpu.weight = 50            # default is 100; 50 = half priority
+lxc.cgroup2.memory.max = 512M
+
+# cgroup v1 (older kernels)
+lxc.cgroup.cpu.shares = 512            # default is 1024; 512 = half
+lxc.cgroup.memory.limit_in_bytes = 512M
+
+# Share a host folder with the container (bind mount)
+lxc.mount.entry = /path/on/host path/in/container none bind,create=dir 0 0</code></pre>
+<div><dl>
+<div><dt><code>sudo lxc-cgroup -n &lt;name&gt; cpu.shares 512</code><code>sudo lxc-cgroup -n &lt;name&gt; memory.limit_in_bytes 512M</code></dt><dd>Apply a resource limit live, without editing the config file or restarting (cgroup v1 syntax shown).</dd></div>
+</dl></div>
+
 <h2 id="services">Services and scheduling (systemd and cron)</h2>
 <dl>
 <div><dt><code>systemctl list-units --type=service --all</code></dt><dd>List every service, running or not.</dd></div>
@@ -224,6 +291,26 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>cat /etc/crontab</code><code>ls /etc/cron.daily/</code></dt><dd>System-wide jobs. In <code>/etc/crontab</code> each line has an extra column for the user to run as. The <code>cron.hourly</code>, <code>.daily</code>, <code>.weekly</code> and <code>.monthly</code> folders hold scripts with no schedule syntax.</dd></div>
 </dl>
 
+<h2 id="netconfig">Network configuration and interfaces</h2>
+<p>A network interface (such as <code>eth0</code> or the loopback <code>lo</code>) can be changed temporarily from the command line, or persistently in a configuration file. Temporary changes apply at once but are lost at reboot.</p>
+<dl>
+<div><dt><code>ip addr</code><code>ifconfig</code></dt><dd>Show every interface's IP addresses, netmasks, MAC address and state. <code>ifconfig</code> is deprecated in favour of <code>ip</code>, but still common.</dd></div>
+<div><dt><code>sudo ip link set eth0 up</code><code>sudo ifconfig eth0 up</code></dt><dd>Activate an interface (or <code>down</code> to disable it).</dd></div>
+<div><dt><code>sudo ifconfig eth0 192.168.1.2 netmask 255.255.255.0</code></dt><dd>Set an interface's IP address and netmask. Lasts until reboot.</dd></div>
+<div><dt><code>sudo route add default gw 192.168.1.1 eth0</code></dt><dd>Set the default gateway (where traffic goes if no more specific route matches).</dd></div>
+<div><dt><code>ip route</code></dt><dd>The modern equivalent of <code>route</code>: show the routing table.</dd></div>
+<div><dt><code>cat /etc/resolv.conf</code></dt><dd><strong>DNS resolution:</strong> maps domain names to IPs via <code>nameserver</code> lines, e.g. <code>nameserver 8.8.8.8</code>. Often rewritten automatically by a network manager, so manual edits may not stick.</dd></div>
+<div><dt><code>/etc/network/interfaces</code></dt><dd><strong>Persistent settings</strong> on Debian-based systems: static IP, netmask, gateway and DNS survive a reboot.</dd></div>
+<div><dt><code>sudo systemctl restart networking</code></dt><dd>Apply changes made to <code>/etc/network/interfaces</code> without rebooting.</dd></div>
+</dl>
+<p>A static configuration in <code>/etc/network/interfaces</code>:</p>
+<pre><code>auto eth0
+iface eth0 inet static
+    address 192.168.1.2
+    netmask 255.255.255.0
+    gateway 192.168.1.1
+    dns-nameservers 8.8.8.8 8.8.4.4</code></pre>
+
 <h2 id="network">Network and processes</h2>
 <dl>
 <div><dt><code>sudo ss -lntp</code></dt><dd>Show listening TCP ports and the programs using them.</dd></div>
@@ -236,6 +323,55 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>sudo readlink -f /proc/&lt;PID&gt;/exe</code></dt><dd>Show the program file a process is running.</dd></div>
 <div><dt><code>ss -l -4 | grep "LISTEN" | grep -v "127\.0\.0" | wc -l</code></dt><dd>Count IPv4 services listening beyond localhost. <code>-l</code> listening only, <code>-4</code> IPv4, <code>grep -v</code> drops local ones, <code>wc -l</code> counts.</dd></div>
 <div><dt><code>netstat -ln4 | grep LISTEN | grep -v "127\." | wc -l</code></dt><dd>The same count with the older <code>netstat</code>. <code>-n</code> shows numbers instead of names.</dd></div>
+</dl>
+<h3>Troubleshooting and packet capture</h3>
+<dl>
+<div><dt><code>ping &lt;host&gt;</code></dt><dd>Send ICMP echo packets to check that a host is reachable and measure the round-trip time. <code>Ctrl+C</code> to stop.</dd></div>
+<div><dt><code>traceroute &lt;host&gt;</code></dt><dd>Show every router hop to a target, by sending packets with an increasing Time-to-Live (TTL). A row of <code>* * *</code> means that hop is dropping or blocking ICMP, not necessarily that it is down.</dd></div>
+<div><dt><code>netstat -a</code></dt><dd>List every socket: active connections and ports listening, with their protocol and state. See also <code>ss</code>, above.</dd></div>
+<div><dt><code>sudo tcpdump -i eth0</code><code>sudo tcpdump -i eth0 port 80</code></dt><dd>Capture live traffic on an interface, optionally filtered to one port.</dd></div>
+<div><dt><code>sudo tcpdump -i eth0 -w capture.pcap</code><code>tshark -r capture.pcap</code></dt><dd>Save a capture to a file, then read it with <code>tshark</code> (Wireshark's command-line twin) or open it in Wireshark itself.</dd></div>
+
+</dl>
+
+<h2 id="hardening">Access control and hardening</h2>
+<p>Several layers decide who, and what, can touch a file or reach a service.</p>
+<table>
+<tr><th>Mechanism</th><th>Type</th><th>How it works</th><th>Key trait</th></tr>
+<tr><td><strong>DAC</strong></td><td>Access model</td><td>The resource's <em>owner</em> sets read/write/execute for users and groups.</td><td>Standard Linux permissions (<code>chmod</code>, <code>chown</code>).</td></tr>
+<tr><td><strong>RBAC</strong></td><td>Access model</td><td>Permissions attach to a <em>role</em>, not to each individual user.</td><td>Scales well where many users share a few job functions.</td></tr>
+<tr><td><strong>SELinux</strong></td><td>MAC, kernel-level</td><td>Labels every process, user and file, and enforces a policy over all of them.</td><td>Very fine-grained; a steep learning curve.</td></tr>
+<tr><td><strong>AppArmor</strong></td><td>MAC, kernel module</td><td>Confines one program at a time with a simple, path-based profile.</td><td>Easier to read than SELinux; Ubuntu and Debian's default.</td></tr>
+<tr><td><strong>TCP Wrappers</strong></td><td>Host-based access control</td><td>Filters incoming connections to a service by the client's IP address.</td><td>Simple network-level filtering only, not file protection, and only for services built with <code>libwrap</code>.</td></tr>
+</table>
+<p><strong>DAC</strong> (discretionary) means the owner decides. <strong>MAC</strong> (mandatory) means a system-wide policy decides, and not even the owner can override it.</p>
+
+<div class="warn" style="background:var(--code);border-left:4px solid var(--accent);padding:8px 12px;margin:10px 0;"><strong>Before touching SELinux or AppArmor policy:</strong> take a VM snapshot. A strict rule can lock out a legitimate service, or you, before you have a chance to undo it.</div>
+
+<h3>SELinux</h3>
+<dl>
+<div><dt><code>sestatus</code><code>getenforce</code></dt><dd>Show whether SELinux is enabled, and its mode (<code>Enforcing</code>, <code>Permissive</code> or <code>Disabled</code>).</dd></div>
+<div><dt><code>sudo semanage login -a -s user_u &lt;linux_user&gt;</code></dt><dd>Map a Linux account to a confined SELinux user (such as <code>user_u</code>), so it is subject to that role's restrictions.</dd></div>
+<div><dt><code>sudo chcon -t admin_home_t &lt;file&gt;</code></dt><dd>Label a file with a restricted type, so a confined user cannot read it even with normal file permissions allowing it.</dd></div>
+<div><dt><code>sudo semanage port -a -t ssh_port_t -p tcp &lt;port&gt;</code></dt><dd>Tell SELinux a non-default port is allowed for a service, such as SSH on a custom port.</dd></div>
+<div><dt><code>sudo semanage login -a -s guest_u &lt;user&gt;</code><code>sudo semanage login -a -s guest_u %&lt;group&gt;</code></dt><dd>Map a user or a group (note the <code>%</code>) to the strictly confined <code>guest_u</code> role, which blocks network access and running services.</dd></div>
+</dl>
+
+<h3>AppArmor</h3>
+<dl>
+<div><dt><code>sudo aa-status</code></dt><dd>List loaded profiles and whether each enforces or only complains.</dd></div>
+<div><dt><code>deny /path/to/secret_file rwklx,</code></dt><dd>A rule inside a profile in <code>/etc/apparmor.d/</code>: deny read, write, lock, link (k, l) and execute (x) on that path.</dd></div>
+<div><dt><code>sudo apparmor_parser -r /etc/apparmor.d/&lt;profile&gt;</code></dt><dd>Reload a profile after editing it, so the change takes effect.</dd></div>
+<div><dt><code>deny network,</code></dt><dd>Inside a PAM-AppArmor "hat" (a sub-profile a user transitions into), deny that user's process any network access for the service.</dd></div>
+</dl>
+
+<h3>TCP Wrappers</h3>
+<p>Checked in order: <code>/etc/hosts.allow</code> first, then <code>/etc/hosts.deny</code> if nothing matched. Only programs built with <code>libwrap</code> respect these files.</p>
+<dl>
+<div><dt><code>sshd: 192.168.1.50</code> in <code>/etc/hosts.allow</code></dt><dd>Allow only that one IP to reach <code>sshd</code> (if nothing else allows the rest).</dd></div>
+<div><dt><code>sshd: 192.168.1.100</code> in <code>/etc/hosts.deny</code></dt><dd>Block that specific IP from <code>sshd</code>.</dd></div>
+<div><dt><code>sshd: 192.168.1.0/255.255.255.0</code> in <code>/etc/hosts.allow</code></dt><dd>Allow a whole subnet.</dd></div>
+<div><dt><code>sshd: 192.168.1.</code> in <code>/etc/hosts.allow</code> + <code>sshd: ALL</code> in <code>/etc/hosts.deny</code></dt><dd>Allow one subnet by wildcard, then deny everyone else.</dd></div>
 </dl>
 
 <h2 id="netservices">Network services: SSH, NFS and VPN</h2>
@@ -253,6 +389,36 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <div><dt><code>tree ~/target_nfs</code></dt><dd>Show the mounted folder as a tree.</dd></div>
 <div><dt><code>sudo apt install openvpn -y</code></dt><dd>Install OpenVPN.</dd></div>
 <div><dt><code>sudo openvpn --config internal.ovpn</code></dt><dd>Join a private network using the settings in a <code>.ovpn</code> file. Leave it running and open a second terminal.</dd></div>
+</dl>
+
+<h2 id="remotedesktop">Remote desktop: X11, XDMCP and VNC</h2>
+<p>A remote desktop protocol gives graphical access to a machine over the network, as if sitting in front of it &mdash; for installing software, troubleshooting, or administering a system with no physical access. <strong>RDP</strong> is Windows' protocol; <strong>VNC</strong> is the cross-platform one most used on Linux. Think of them as keys cut for different buildings: RDP is built for Windows, VNC is the more universal key that happens to be the usual choice for Linux.</p>
+
+<h3>X11 (the X Window System)</h3>
+<p>On Linux, the graphical desktop itself talks to the X server over the network stack, even on a single machine with no network at all &mdash; which is what makes X11 <strong>network-transparent</strong>: an application can run on one machine and be displayed on another, rendered locally on the viewer rather than streamed as a video. That saves bandwidth and load compared to VNC or RDP, but X11 sends everything <strong>unencrypted</strong> by default.</p>
+<dl>
+<div><dt>TCP 6000&ndash;6009</dt><dd>The port range an X server listens on. Display <code>:0</code> (the first one) uses port 6000, display <code>:1</code> uses 6001, and so on.</dd></div>
+<div><dt><code>grep X11Forwarding /etc/ssh/sshd_config</code></dt><dd>Check whether the SSH server allows forwarding X11 traffic through the SSH connection. It must say <code>X11Forwarding yes</code>.</dd></div>
+<div><dt><code>ssh -X &lt;user&gt;@&lt;host&gt; /usr/bin/firefox</code></dt><dd>Launch a remote graphical application over an <strong>encrypted SSH tunnel</strong> instead of raw X11. The app runs on the remote machine but its window appears on yours.</dd></div>
+</dl>
+<div class="warn" style="background:var(--code);border-left:4px solid var(--accent);padding:8px 12px;margin:10px 0;"><strong>X11 security:</strong> an open X server on 6000&ndash;6010 with no authentication lets anyone on the network read its windows directly, with tools like <code>xwd</code> or <code>xgrabsc</code> &mdash; no packet sniffing needed. Several CVEs (CVE-2017-2624/2625/2626, in XOrg Server) came from weak session keys that let an attacker run code in another user's X session. Always tunnel X11 over SSH (<code>ssh -X</code>) rather than exposing it directly.</div>
+
+<h3>XDMCP</h3>
+<p>The <strong>X Display Manager Control Protocol</strong>, over <strong>UDP port 177</strong>, redirects a whole graphical session (GNOME, KDE) to a remote X terminal. It predates X11-over-SSH and has <strong>no encryption</strong>, so it is vulnerable to man-in-the-middle attacks that intercept or impersonate either side of the session. Avoid it outside an isolated, trusted network.</p>
+
+<h3>VNC (Virtual Network Computing)</h3>
+<p>VNC shares an actual desktop session over the <strong>RFB protocol</strong>, encrypted and password-protected, and renders the screen on the remote side then streams it &mdash; unlike X11, which renders locally. It listens on <strong>TCP 5900</strong> for display <code>:0</code>, then <code>5901</code> for <code>:1</code>, <code>5902</code> for <code>:2</code>, and so on.</p>
+<dl>
+<div><dt>TigerVNC, TightVNC, RealVNC, UltraVNC</dt><dd>Common VNC implementations. RealVNC and UltraVNC are the most used for their encryption and stronger security.</dd></div>
+<div><dt><code>sudo apt install xfce4 xfce4-goodies tigervnc-standalone-server -y</code></dt><dd>Install TigerVNC and the XFCE4 desktop. XFCE is used because GNOME sessions over VNC tend to be unstable.</dd></div>
+<div><dt><code>vncpasswd</code></dt><dd>Set the password required to connect. It also offers an optional, separate view-only password.</dd></div>
+<div><dt><code>~/.vnc/xstartup</code></dt><dd>A script run when the VNC session starts, saying which desktop environment to launch.</dd></div>
+<div><dt><code>~/.vnc/config</code></dt><dd>Session settings such as screen <code>geometry</code> and <code>dpi</code>.</dd></div>
+<div><dt><code>vncserver</code></dt><dd>Start a new VNC session (for example on display <code>:1</code>, port 5901).</dd></div>
+<div><dt><code>vncserver -list</code></dt><dd>List running sessions with their display, port and process ID.</dd></div>
+<div><dt><code>vncserver -kill :1</code></dt><dd>Stop a session by its display number.</dd></div>
+<div><dt><code>ssh -L 5901:127.0.0.1:5901 -N -f -l &lt;user&gt; &lt;host&gt;</code></dt><dd><strong>Encrypt the connection</strong> with an SSH tunnel: forward local port 5901 to the VNC port on the remote host. <code>-N</code> runs no remote command, <code>-f</code> backgrounds it.</dd></div>
+<div><dt><code>xtightvncviewer localhost:5901</code></dt><dd>Connect through the tunnel, as if the VNC server were local.</dd></div>
 </dl>
 
 <h2 id="webservers">Web servers and file transfers</h2>
@@ -312,15 +478,15 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 
 <h3>Try it safely: a virtual disk</h3>
 <p>This uses an ordinary file as a disk, so no real drive is touched.</p>
-<pre class="term"><code><span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">dd</span> if=<span class="p">/dev/zero</span> of=disk.img bs=1M count=64     <span class="cm"># a 64 MB empty file</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">mkfs.ext4</span> disk.img                             <span class="cm"># put an ext4 file system in it</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mkdir</span> <span class="o">-p</span> <span class="p">/mnt/test</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mount</span> <span class="o">-o</span> loop disk.img <span class="p">/mnt/test</span>          <span class="cm"># attach it like a real drive</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">df</span> <span class="o">-h</span> <span class="p">/mnt/test</span> <span class="op">&amp;&amp;</span> <span class="c">df</span> <span class="o">-i</span> <span class="p">/mnt/test</span>             <span class="cm"># space and inodes</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">touch</span> <span class="p">/mnt/test/hello.txt</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">ls</span> <span class="o">-il</span> <span class="p">/mnt/test</span>                               <span class="cm"># inode number of the new file</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">umount</span> <span class="p">/mnt/test</span>                          <span class="cm"># detach it</span>
-<span class="ps">â””â”€â”€â•¼ <b>$</b> </span><span class="c">rm</span> disk.img</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">dd</span> if=<span class="p">/dev/zero</span> of=disk.img bs=1M count=64     <span class="cm"># a 64 MB empty file</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">mkfs.ext4</span> disk.img                             <span class="cm"># put an ext4 file system in it</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mkdir</span> <span class="o">-p</span> <span class="p">/mnt/test</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">mount</span> <span class="o">-o</span> loop disk.img <span class="p">/mnt/test</span>          <span class="cm"># attach it like a real drive</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">df</span> <span class="o">-h</span> <span class="p">/mnt/test</span> <span class="op">&amp;&amp;</span> <span class="c">df</span> <span class="o">-i</span> <span class="p">/mnt/test</span>             <span class="cm"># space and inodes</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">touch</span> <span class="p">/mnt/test/hello.txt</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ls</span> <span class="o">-il</span> <span class="p">/mnt/test</span>                               <span class="cm"># inode number of the new file</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">umount</span> <span class="p">/mnt/test</span>                          <span class="cm"># detach it</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">rm</span> disk.img</code></pre>
 
 <h2 id="backup">Backups (rsync, Duplicity, Deja Dup)</h2>
 <p>Ubuntu has three main backup tools. They trade speed, encryption and ease of use differently.</p>
@@ -534,6 +700,266 @@ world</code></dt><dd>A <code>\</code> at the end of a line continues the command
 <li>Test the failure path: <code>sudo umount /mnt/backup</code>, then <code>sudo systemctl start backup.service</code>. The script exits with 1, no ping is sent, and healthchecks.io emails you when the grace time ends. Mount the drive again afterwards.</li>
 </ol>
 <p>The key idea is that the alert fires when the ping <em>stops</em>. That catches failures the script cannot report itself, such as a powered-off computer.</p>
+
+<h2 id="tutorial3">Tutorial 3: nine LXC containers, from first boot to a disposable sandbox</h2>
+<p>A walkthrough of the Hack The Box Academy LXC exercise: install LXC, build and configure a container, then use it for networking, custom images, resource limits, a real service, SSH access, persistent data and finally a safe, revertible sandbox for testing malware or a vulnerable app. Every <code>lxc-*</code> command needs <code>sudo</code>.</p>
+
+<h3>1. Install LXC and create your first container</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apt</span> update <span class="op">&amp;&amp;</span> <span class="sudo">sudo</span> <span class="c">apt</span> install lxc lxc-templates <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-create</span> <span class="o">-n</span> mycontainer <span class="o">-t</span> ubuntu
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-start</span> <span class="o">-n</span> mycontainer
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-ls</span> <span class="o">-f</span>                                  <span class="cm"># -f: state, autostart, IP</span></code></pre>
+
+<h3>2. Configure the network</h3>
+<p>Edit <code>lxc.net.0.*</code> keys to put the container on a fixed address on the default LXC bridge (<code>lxcbr0</code>).</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">vim</span> <span class="p">/var/lib/lxc/mycontainer/config</span></code></pre>
+<pre><code>lxc.net.0.type = veth
+lxc.net.0.link = lxcbr0
+lxc.net.0.flags = up
+lxc.net.0.ipv4.address = 10.0.3.50/24
+lxc.net.0.ipv4.gateway = 10.0.3.1</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-stop</span> <span class="o">-n</span> mycontainer <span class="op">&amp;&amp;</span> <span class="sudo">sudo</span> <span class="c">lxc-start</span> <span class="o">-n</span> mycontainer
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-info</span> <span class="o">-n</span> mycontainer <span class="o">-i</span>                 <span class="cm"># confirm the new IP</span></code></pre>
+
+<h3>3. Build a custom image and launch from it</h3>
+<p>Classic LXC has no image registry like Docker Hub: you package a configured container's filesystem into a tarball, then reuse it with the <code>local</code> template.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-attach</span> <span class="o">-n</span> mycontainer <span class="o">--</span> apt update     <span class="cm"># 1. customize the container</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-stop</span> <span class="o">-n</span> mycontainer                     <span class="cm"># 2. stop it before packaging</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">tar</span> <span class="o">-czvf</span> <span class="p">~/custom-ubuntu-lxc.tar.gz</span> <span class="o">-C</span> <span class="p">/var/lib/lxc/mycontainer</span> .
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-create</span> <span class="o">-n</span> custom-container <span class="o">-t</span> local <span class="o">--</span> <span class="o">-m</span> <span class="p">~/custom-ubuntu-lxc.tar.gz</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-start</span> <span class="o">-n</span> custom-container               <span class="cm"># 3. launch from the custom image</span></code></pre>
+<p>Faster on the same host: <code>sudo lxc-copy -n mycontainer -N custom-container</code> clones a container directly, with no tarball step.</p>
+
+<h3>4. Set resource limits (CPU, memory, disk)</h3>
+<p>Check the cgroup version first, then edit <code>/var/lib/lxc/mycontainer/config</code>.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">stat</span> <span class="o">-fc</span> %T <span class="p">/sys/fs/cgroup/</span>                      <span class="cm"># "cgroup2fs" = v2, else v1</span></code></pre>
+<pre><code># cgroup v2 (Ubuntu 22.04 / 24.04)
+lxc.cgroup2.cpu.weight = 50
+lxc.cgroup2.memory.max = 512M
+
+# cgroup v1 (older kernels) — use instead of the lines above
+lxc.cgroup.cpu.shares = 512
+lxc.cgroup.memory.limit_in_bytes = 512M</code></pre>
+<p>A directory-backed container shares the host's free disk space. For a hard disk quota, back it with a fixed-size loop file instead:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-create</span> <span class="o">-n</span> limited-disk <span class="o">-t</span> ubuntu <span class="o">-B</span> loop <span class="o">--fssize</span> 2G</code></pre>
+
+<h3>5. The core lxc-* commands</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-ls</span> <span class="o">-f</span>                                   <span class="cm"># list containers, state and IP</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-info</span> <span class="o">-n</span> mycontainer                     <span class="cm"># PID, memory, CPU time</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-attach</span> <span class="o">-n</span> mycontainer                   <span class="cm"># root shell inside the container</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-stop</span> <span class="o">-r</span> <span class="o">-n</span> mycontainer                  <span class="cm"># reboot it</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-freeze</span> <span class="o">-n</span> mycontainer                    <span class="cm"># pause every process inside</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-unfreeze</span> <span class="o">-n</span> mycontainer                 <span class="cm"># resume them</span></code></pre>
+
+<h3>6. Run a specific web server version</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-attach</span> <span class="o">-n</span> mycontainer</code></pre>
+<p>Inside the container shell:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">apt</span> update
+<span class="ps">└──╼ <b>$</b> </span><span class="c">apt-cache</span> policy nginx                           <span class="cm"># list the versions available</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">apt</span> install nginx=<span class="ph">&lt;version_string&gt;</span> <span class="o">-y</span>            <span class="cm"># pin an exact version</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">systemctl</span> enable <span class="o">--now</span> nginx
+<span class="ps">└──╼ <b>$</b> </span><span class="c">exit</span></code></pre>
+<p>Verify from the host, using the container's IP from step 2:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">curl</span> <span class="o">-I</span> <span class="p">http://10.0.3.50</span></code></pre>
+
+<h3>7. Configure SSH access and connect remotely</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-attach</span> <span class="o">-n</span> mycontainer <span class="o">--</span> bash <span class="o">-c</span> 
+<span class="ps">└──╼ <b>$</b> </span><span class="c">apt</span> update <span class="op">&amp;&amp;</span> <span class="c">apt</span> install openssh-server <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">useradd</span> <span class="o">-m</span> <span class="o">-s</span> <span class="p">/bin/bash</span> htb-user
+<span class="ps">└──╼ <b>$</b> </span><span class="c">echo</span> <span class="str">'htb-user:Password123!'</span> <span class="op">|</span> <span class="c">chpasswd</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">usermod</span> <span class="o">-aG</span> sudo htb-user
+<span class="ps">└──╼ <b>$</b> </span><span class="c">systemctl</span> enable <span class="o">--now</span> ssh
+<span class="ps">└──╼ <b>$</b> </span></code></pre>
+<p>Then, from the host or another machine on the same network:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">ssh</span> htb-user@10.0.3.50</code></pre>
+<p>Change that password before using this anywhere but a disposable lab.</p>
+
+<h3>8. Make data persist beyond the container</h3>
+<p>LXC containers are already persistent by default: changes under <code>/var/lib/lxc/&lt;name&gt;/rootfs</code> survive a reboot. A <strong>bind mount</strong> goes further, sharing a folder that survives even if the container itself is deleted.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">mkdir</span> <span class="o">-p</span> <span class="p">~/lxc-shared-data</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">echo</span> <span class="str">"Persistent host file"</span> <span class="op">&gt;</span> <span class="p">~/lxc-shared-data/test.txt</span></code></pre>
+<p>Add to <code>/var/lib/lxc/mycontainer/config</code> (note there is no leading slash before <code>mnt/shared</code>, and the host username must be your own):</p>
+<pre><code>lxc.mount.entry = /home/&lt;your-user&gt;/lxc-shared-data mnt/shared none bind,create=dir 0 0</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-stop</span> <span class="o">-n</span> mycontainer <span class="op">&amp;&amp;</span> <span class="sudo">sudo</span> <span class="c">lxc-start</span> <span class="o">-n</span> mycontainer
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-attach</span> <span class="o">-n</span> mycontainer <span class="o">--</span> cat <span class="p">/mnt/shared/test.txt</span></code></pre>
+
+<h3>9. A disposable sandbox for malware or a vulnerable app</h3>
+<p>Snapshot a clean state first, so a bad script or a working exploit can be reverted in seconds. An <strong>unprivileged</strong> container (root inside maps to a normal, non-root user on the host) limits the damage even further if something does escape.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-stop</span> <span class="o">-n</span> mycontainer
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-snapshot</span> <span class="o">-n</span> mycontainer                 <span class="cm"># save a clean snapshot</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-start</span> <span class="o">-n</span> mycontainer</code></pre>
+<p>Deploy something intentionally vulnerable to test against, such as a one-line PHP shell:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-attach</span> <span class="o">-n</span> mycontainer <span class="o">--</span> bash <span class="o">-c</span> 
+<span class="ps">└──╼ <b>$</b> </span><span class="c">apt</span> install apache2 php libapache2-mod-php <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">echo</span> <span class="str">'&lt;?php system(\$_GET[\"cmd\"]); ?&gt;'</span> <span class="op">&gt;</span> <span class="p">/var/www/html/vuln.php</span>
+<span class="ps">└──╼ <b>$</b> </span></code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">curl</span> <span class="str">"http://10.0.3.50/vuln.php?cmd=id"</span>          <span class="cm"># test the exploit from the host</span></code></pre>
+<p>When done, stop the container and roll back to the clean snapshot:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-stop</span> <span class="o">-n</span> mycontainer
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">lxc-snapshot</span> <span class="o">-n</span> mycontainer <span class="o">-r</span> snap0</code></pre>
+
+<h2 id="tutorial4">Tutorial 4: hardening labs (SELinux, AppArmor, TCP Wrappers)</h2>
+<p>Ten short labs: lock SELinux and AppArmor down to deny one file or one service to specific users, then do the same with plain IP filtering in TCP Wrappers. <strong>Snapshot the VM first</strong> &mdash; a wrong rule here can lock out a real service or user.</p>
+
+<h3>SELinux</h3>
+<h4 style="margin:14px 0 4px;font-size:.95rem;">1. Install and enable it (Debian/Ubuntu)</h4>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apt</span> update <span class="op">&amp;&amp;</span> <span class="sudo">sudo</span> <span class="c">apt</span> install selinux-basics selinux-policy-default auditd <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">selinux-activate</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">reboot</span></code></pre>
+<p>After the reboot:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">sestatus</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">getenforce</span></code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">2. Restrict one file to one user</h4>
+<p>Map a Linux account to a confined SELinux user, then label the file with a type that user cannot read.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">semanage</span> login <span class="o">-a</span> <span class="o">-s</span> user_u restricted_user
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">chcon</span> <span class="o">-t</span> admin_home_t <span class="p">/path/to/secret_file</span></code></pre>
+<p>Log in as <code>restricted_user</code> and confirm the read is refused:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">su</span> - restricted_user <span class="o">-c</span> <span class="str">"cat /path/to/secret_file"</span></code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">3. Allow one user, deny others, for a service (SSH)</h4>
+<p>Combine a port or domain restriction (<code>semanage port</code>) with user mapping (<code>semanage login</code>), so only the mapped user's SELinux role can authenticate over SSH.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">semanage</span> login <span class="o">-a</span> <span class="o">-s</span> staff_u trusted_admin      <span class="cm"># a less confined role for the allowed user</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">semanage</span> login <span class="o">-a</span> <span class="o">-s</span> guest_u everyone_else       <span class="cm"># or map specific other users to guest_u</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">semanage</span> port <span class="o">-a</span> <span class="o">-t</span> ssh_port_t <span class="o">-p</span> tcp 2222       <span class="cm"># if SSH runs on a non-default port</span></code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">4. Deny a user or group any service</h4>
+<p>Map the target to the strictly confined <code>guest_u</code> role, which blocks network access and running services outright.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">semanage</span> login <span class="o">-a</span> <span class="o">-s</span> guest_u target_user
+<span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">semanage</span> login <span class="o">-a</span> <span class="o">-s</span> guest_u %target_group</code></pre>
+
+<h3>AppArmor</h3>
+<h4 style="margin:14px 0 4px;font-size:.95rem;">5. Prevent access to a specific file</h4>
+<p>Add a deny rule to a profile in <code>/etc/apparmor.d/</code> (for example the profile for a shell or the application that would open the file), then reload it.</p>
+<pre><code>deny /path/to/secret_file rwklx,</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apparmor_parser</span> <span class="o">-r</span> <span class="p">/etc/apparmor.d/</span><span class="ph">&lt;profile_name&gt;</span></code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">6. Allow one user, deny others, for a service</h4>
+<p>Use <code>pam_apparmor</code> to put the allowed user into a permissive "hat" (sub-profile), and every other user into a restrictive hat that denies network and socket access for that service's binary.</p>
+<pre><code># in /etc/pam.d/&lt;service&gt;
+session optional pam_apparmor.so order=user,default
+# default hat (everyone else): deny network,
+# a named hat for the allowed user: no network restriction</code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">7. Deny a specific user or group for a service</h4>
+<p>Configure <code>pam_apparmor</code> in <code>/etc/pam.d/&lt;service&gt;</code> to transition that user or group into a restrictive hat that explicitly denies execution or network capability.</p>
+<pre><code>deny network,
+deny /usr/sbin/&lt;service-binary&gt; x,</code></pre>
+
+<h3>TCP Wrappers</h3>
+<p><code>/etc/hosts.allow</code> is checked first; if nothing matches, <code>/etc/hosts.deny</code> is checked next. Only services compiled with <code>libwrap</code> (such as the classic <code>sshd</code> on many distros) honour these files.</p>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">8. Allow a service from one IP</h4>
+<pre><code># /etc/hosts.allow
+sshd: 192.168.1.50</code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">9. Deny a service from one IP</h4>
+<pre><code># /etc/hosts.deny
+sshd: 192.168.1.100</code></pre>
+
+<h4 style="margin:14px 0 4px;font-size:.95rem;">10. Allow a service from a whole IP range</h4>
+<pre><code># /etc/hosts.allow
+sshd: 192.168.1.0/255.255.255.0</code></pre>
+<p>Or, allow one subnet by wildcard and deny everyone else:</p>
+<pre><code># /etc/hosts.allow
+sshd: 192.168.1.
+# /etc/hosts.deny
+sshd: ALL</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">service</span> ssh restart          <span class="cm"># or: sudo systemctl restart ssh</span></code></pre>
+<p>TCP Wrappers need no restart of the service itself to take effect on new connections, but restarting is a safe way to confirm the service is otherwise healthy after an edit.</p>
+
+<h2 id="tutorial5">Tutorial 5: a TigerVNC desktop, tunneled over SSH</h2>
+<p>Set up a graphical desktop on a headless Linux server with TigerVNC and XFCE4, then connect to it through an encrypted SSH tunnel instead of exposing VNC's own weaker authentication to the network directly.</p>
+
+<h3>1. Install TigerVNC and XFCE4, and set a password</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apt</span> install xfce4 xfce4-goodies tigervnc-standalone-server <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">vncpasswd</span></code></pre>
+<p>It asks for the connection password twice, then whether to also set a read-only password (answer <code>n</code> unless you want one).</p>
+
+<h3>2. Write the startup script and the session config</h3>
+<p>Installing TigerVNC creates a hidden <code>~/.vnc</code> folder. Add two files inside it.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">touch</span> <span class="p">~/.vnc/xstartup</span> <span class="p">~/.vnc/config</span></code></pre>
+<pre><code>#!/bin/bash
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+/usr/bin/startxfce4
+[ -x /etc/vnc/xstartup ] && exec /etc/vnc/xstartup
+[ -r $HOME/.Xresources ] && xrdb $HOME/.Xresources
+x-window-manager &amp;</code></pre>
+<p>Write that into <code>~/.vnc/xstartup</code>, and this into <code>~/.vnc/config</code>:</p>
+<pre><code>geometry=1920x1080
+dpi=96</code></pre>
+<p>Then make the startup script executable, which the VNC service requires:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">chmod</span> +x <span class="p">~/.vnc/xstartup</span></code></pre>
+
+<h3>3. Start the VNC server</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">vncserver</span></code></pre>
+<p>This opens a new session (for example <code>:1</code>) and reports its log file. Confirm it is running and see its port:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">vncserver</span> <span class="o">-list</span></code></pre>
+<p>Display <code>:1</code> maps to TCP port <strong>5901</strong>; <code>:2</code> would be 5902, and so on.</p>
+
+<h3>4. Tunnel the connection over SSH</h3>
+<p>VNC's own encryption is weaker than SSH's, so tunnel it instead of connecting directly. Run this <strong>from your own machine</strong>, not the server:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">ssh</span> <span class="o">-L</span> 5901:127.0.0.1:5901 <span class="o">-N</span> <span class="o">-f</span> <span class="o">-l</span> <span class="ph">&lt;user&gt;</span> <span class="ph">&lt;server-ip&gt;</span></code></pre>
+<p><code>-L</code> forwards local port 5901 to port 5901 on the server (as seen from the server itself, hence <code>127.0.0.1</code>). <code>-N</code> means run no remote command, just forward the port; <code>-f</code> sends the SSH process to the background once connected.</p>
+
+<h3>5. Connect through the tunnel</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">xtightvncviewer</span> localhost:5901</code></pre>
+<p>The viewer connects to the local end of the tunnel, SSH carries it to the server encrypted, and the VNC password (not your SSH password) authenticates the session itself.</p>
+
+<h3>6. Clean up when done</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">vncserver</span> <span class="o">-kill</span> :1</code></pre>
+<p>Also stop the SSH tunnel: find it with <code>ps aux | grep "ssh -L"</code> and end it with <code>kill &lt;PID&gt;</code>, since <code>-f</code> left it running in the background.</p>
+
+<h2 id="tutorial6">Tutorial 6: a real case &mdash; fixing a stuck installer on a headless server</h2>
+<p><strong>The situation:</strong> a colleague in another office reports that a vendor's monitoring agent will not install on <code>app-srv01</code>, an Ubuntu server with no monitor or desktop environment. Its installer is a graphical wizard with no silent/CLI mode. You only have SSH access to the box, from home, over the internet. You need to see and click through that installer's windows yourself.</p>
+<p>Two tools from this sheet solve this, for two different needs: <strong>X11 forwarding</strong> to quickly run just that one window, or a full <strong>VNC desktop</strong> if the installer needs several windows, drag-and-drop, or you expect to be in and out of the GUI for a while. This walkthrough tries the light option first and falls back to the heavier one.</p>
+
+<h3>1. Confirm X11 forwarding is possible</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">ssh</span> ops@app-srv01.internal
+<span class="ps">└──╼ <b>$</b> </span><span class="c">grep</span> X11Forwarding <span class="p">/etc/ssh/sshd_config</span></code></pre>
+<p><code>X11Forwarding yes</code> is there, so a single window can be forwarded without installing anything extra.</p>
+
+<h3>2. Try the light option: forward just the installer</h3>
+<p>Log out of the plain SSH session and reconnect with <code>-X</code>, then run the installer directly.</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">exit</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">ssh</span> <span class="o">-X</span> ops@app-srv01.internal
+<span class="ps">└──╼ <b>$</b> </span><span class="c">/opt/vendor/install.sh</span></code></pre>
+<p>The installer's first window appears on your own screen, rendered locally by your machine, with every click sent back over the encrypted SSH connection. For a one-window license-agreement dialog, this would already be enough.</p>
+
+<h3>3. Recognize when X11 forwarding is not enough</h3>
+<p>This installer opens a second configuration window alongside the first, and expects you to drag a license file from one onto the other. Juggling two independently forwarded windows that do not know about each other is unreliable. This is the point to switch to a full desktop instead, so both windows share one real session.</p>
+
+<h3>4. Set up a full desktop on the server</h3>
+<p>Still connected over plain SSH (no <code>-X</code> needed for this part):</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="sudo">sudo</span> <span class="c">apt</span> install xfce4 xfce4-goodies tigervnc-standalone-server <span class="o">-y</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">vncpasswd</span></code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">touch</span> <span class="p">~/.vnc/xstartup</span></code></pre>
+<pre><code>#!/bin/bash
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+/usr/bin/startxfce4</code></pre>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">chmod</span> +x <span class="p">~/.vnc/xstartup</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">vncserver</span></code></pre>
+<p>This opens display <code>:1</code>, on port 5901, as covered in Tutorial 5.</p>
+
+<h3>5. Tunnel to it from home, without exposing VNC to the internet</h3>
+<p>The server's firewall has no port 5901 rule, and it should stay that way. Run this on your own machine:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">ssh</span> <span class="o">-L</span> 5901:127.0.0.1:5901 <span class="o">-N</span> <span class="o">-f</span> <span class="o">-l</span> ops app-srv01.internal</code></pre>
+<p>Traffic now reaches 5901 only through the existing SSH connection, never directly from the internet.</p>
+
+<h3>6. Connect and finish the install</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">xtightvncviewer</span> localhost:5901</code></pre>
+<p>A full XFCE desktop opens. Drag the license file between the installer's two windows as needed, and finish the wizard exactly as if sitting at the server.</p>
+
+<h3>7. Confirm the result and clean up</h3>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">systemctl</span> status vendor-agent</code></pre>
+<p>With the service confirmed running, close the remote desktop down so nothing is left listening:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">vncserver</span> <span class="o">-kill</span> :1</code></pre>
+<p>Then, back on your own machine, find and stop the backgrounded tunnel:</p>
+<pre class="term"><code><span class="ps">└──╼ <b>$</b> </span><span class="c">ps</span> aux <span class="op">|</span> <span class="c">grep</span> <span class="str">"ssh -L"</span>
+<span class="ps">└──╼ <b>$</b> </span><span class="c">kill</span> <span class="ph">&lt;PID&gt;</span></code></pre>
+<p><strong>Why this order mattered:</strong> starting with <code>ssh -X</code> cost nothing to try and would have been enough for a simpler installer; moving to VNC only once that proved insufficient avoided opening a full desktop session, a password and a port for a job that might not have needed one. Tunneling VNC through SSH rather than exposing port 5901 kept the weaker VNC authentication off the open internet entirely.</p>
 
 <p>Need more detail on a command? Run <code>man &lt;command&gt;</code>.</p>
 </main>
